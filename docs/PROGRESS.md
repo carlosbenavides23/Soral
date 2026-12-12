@@ -47,6 +47,12 @@ This document is **not sufficient proof** that a feature exists. The continuing 
 
 ## Session log
 
+### Final batch text presentation
+
+Starting from `40624a4`, added a redacted original URL heading to each batch text result and a horizontal separator between results in `src/soral/fetch_cli.py`. The heading reuses the existing URL redactor. Terminal colors enable a bold heading and dim separator, while redirected output and `NO_COLOR` use plain text. The existing outcome and sections follow the heading. Single-target and machine-readable output retain their existing formats.
+
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -p test_batch.py -v` passed 8 tests. The same command with `-p test_fetch.py` passed 11 tests. These checks covered all three outcomes, redaction, control-character escaping, duplicate targets, completion order, terminal styling and existing output formats. The tests used synthetic acquisitions. Task 4 remains `awaiting_review` and HTTP Acquisition remains `in_progress`. The next step is Task 4 review.
+
 ### HTTP Acquisition Task 4 delivered for review
 
 The owner approved the output refinements at `ce6d3ee` and authorized Task 4. Task 4 is `awaiting_review`. HTTP Acquisition remains `in_progress`. Added `src/soral/batch.py` and `tests/test_batch.py`, extended the CLI, and threaded cooperative cancellation through the existing acquisition, resolver and transport. Updated current decisions, status and usage documentation.

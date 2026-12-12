@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -37,8 +38,8 @@ def synthetic(request):
 
 
 class BatchTests(unittest.TestCase):
-    def call(self, args, *, stdin="", acquire=synthetic, terminal=False):
-        out = io.StringIO()
+    def call(self, args, *, stdin="", acquire=synthetic, terminal=False, stdout_tty=False):
+        out = Terminal() if stdout_tty else io.StringIO()
         err = Terminal() if terminal else io.StringIO()
         stream = Terminal(stdin) if terminal else io.StringIO(stdin)
         with patch.object(sys, "stdin", stream), redirect_stdout(out), redirect_stderr(err):
@@ -87,7 +88,48 @@ class BatchTests(unittest.TestCase):
                     self.assertEqual(json.loads(line)["schema_version"], "1")
         code, out, err = self.call([BASE + "one", BASE + "two"])
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("\n\nComplete\n", out)
+        self.assertTrue(out.startswith(BASE + "one\nComplete\n"))
+        self.assertIn(f"\n{'-' * 32}\n\n{BASE}two\nComplete\n", out)
+
+    def test_batch_text_headings_preserve_redaction_and_result_sections(self):
+        supplied = "https://user:credential@batch.invalid/token/sensitive/success?key=query#fragment"
+        redacted = BASE + "token/[redacted]/success"
+        args = [supplied, BASE + "partial", BASE + "fail", supplied, "--concurrency", "1", "--verbose"]
+        code, out, err = self.call(args)
+        self.assertEqual((code, err), (3, ""))
+        blocks = out.strip().split(f"\n\n{'-' * 32}\n\n")
+        self.assertEqual([block.splitlines()[:2] for block in blocks], [
+            [redacted, "Complete"], [BASE + "partial", "Partial"],
+            [BASE + "fail", "Failed"], [redacted, "Complete"],
+        ])
+        for block in blocks:
+            for title in ("Request", "Response", "Transfer", "Unavailable observations"):
+                self.assertIn(f"\n{title}\n", block)
+        for secret in ("credential", "sensitive", "query", "fragment"):
+            self.assertNotIn(secret, out)
+
+    def test_text_heading_sanitization_and_terminal_style(self):
+        def acquire(request):
+            result = synthetic(request)
+            return AcquisitionResult(result.original_url + "/\x1b[31m", result.started_at,
+                                     response=result.response)
+
+        with patch.dict(os.environ):
+            os.environ.pop("NO_COLOR", None)
+            args = [BASE + "one", BASE + "two", "--concurrency", "1"]
+            _, plain, _ = self.call(args, acquire=acquire)
+            _, styled, _ = self.call(args, acquire=acquire, stdout_tty=True)
+            with patch.dict(os.environ, {"NO_COLOR": "1"}):
+                _, no_color, _ = self.call(args, acquire=acquire, stdout_tty=True)
+            heading = BASE + r"one/\u001b[31m"
+            self.assertTrue(plain.startswith(heading + "\nComplete\n"))
+            self.assertTrue(styled.startswith(f"\x1b[1m{heading}\x1b[0m\n"))
+            self.assertIn(f"\x1b[2m{'-' * 32}\x1b[0m", styled)
+            self.assertNotIn("\x1b[31m", styled)
+            self.assertEqual(plain, no_color)
+        _, single, _ = self.call([BASE + "one"], acquire=acquire)
+        self.assertTrue(single.startswith("Complete\n"))
+        self.assertNotIn("-" * 32, single)
 
     def test_invalid_input_is_safe_and_preserves_results_already_started(self):
         for args in ([], ["--input", "-", "--input", "-"], [BASE, "--concurrency", "0"]):

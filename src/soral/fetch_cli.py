@@ -222,8 +222,13 @@ def run_fetch(args, acquire: Acquire | None) -> int:
         prefix = ""
         if args.format == "json":
             prefix = ",\n" if emitted else "[\n"
-        elif args.format == "text" and emitted:
-            prefix = "\n"
+        elif args.format == "text":
+            heading = safe_url(result.original_url)
+            separator = "-" * 32
+            if color:
+                heading = f"\x1b[1m{heading}\x1b[0m"
+                separator = f"\x1b[2m{separator}\x1b[0m"
+            prefix = (f"\n{separator}\n\n" if emitted else "") + f"{heading}\n"
         sys.stdout.write(prefix + format_result(result) + ("\n" if args.format != "json" else ""))
         sys.stdout.flush()
         emitted = True
