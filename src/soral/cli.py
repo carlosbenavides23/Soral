@@ -29,7 +29,7 @@ def main(argv=None, *, acquire: Acquire | None = None):
     set_parser.add_argument("key", choices=("warning",))
     set_parser.add_argument("value", choices=("true", "false"))
     fetch = sub.add_parser(
-        "fetch", help="prepare a single HTTP acquisition (transport unavailable)", allow_abbrev=False,
+        "fetch", help="acquire a single HTTP URL", allow_abbrev=False,
     )
     fetch.hide_argument_values = True
     # argparse gained its color attribute in Python 3.14. Keep fetch help and

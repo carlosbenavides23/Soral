@@ -22,7 +22,7 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Security (high priority)
 
-- Future active commands will **send real HTTP requests**. The runtime warning must be brief, disableable, visible only for active commands, and sent to stderr.
+- Active commands **send real HTTP requests**. The runtime warning must be brief, disableable, visible only for active commands, and sent to stderr.
 - Follow the approved redirect, private destination, and TLS policies in `docs/DECISIONS.md`. Apply security policies at each redirect and retain unrelated protections when an explicit option changes a default.
 - Never rely on DNS alone before connecting; ensure the effective connection destination is controlled to prevent rebinding and redirects to internal IPs. If the library cannot guarantee this, report a blocker.
 - Enforce limits while streaming data, not only against `Content-Length`.
@@ -32,7 +32,7 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Implementation standards
 
-- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. Only Task 1 is authorized. No Rich or TUI.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. Task 1 is approved. Task 2 is awaiting review. Subsequent tasks require separate authorization. No Rich or TUI.
 - Separate transport, network policy, static extraction, evidence, and presentation.
 - Prefer small, clear solutions with explicit errors and typing where it improves understanding.
 - Follow the Unix output rules in D-014 for stream separation, terminal color, prompts, and machine-readable output.

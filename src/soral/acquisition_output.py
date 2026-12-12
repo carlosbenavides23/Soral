@@ -13,7 +13,7 @@ REDACTED = "[redacted]"
 SAFE_ENCODINGS = {"identity", "gzip", "deflate", "br", "zstd", "compress"}
 
 
-def _safe_url(value: str | None) -> str | None:
+def safe_url(value: str | None) -> str | None:
     if value is None:
         return None
     try:
@@ -83,8 +83,8 @@ def _view(result: AcquisitionResult, include_body: bool, *, text: bool) -> dict:
     exchange = None
     if response is not None:
         exchange = {
-            "requested_url": _safe_url(response.requested_url),
-            "effective_url": _safe_url(response.effective_url),
+            "requested_url": safe_url(response.requested_url),
+            "effective_url": safe_url(response.effective_url),
             "method": _safe_token(response.method),
             "sent_headers": _safe_headers(response.sent_headers),
             "remote_ip": _safe_token(response.remote_ip),
@@ -128,14 +128,14 @@ def _view(result: AcquisitionResult, include_body: bool, *, text: bool) -> dict:
     data = {
         "kind": "http_acquisition",
         "schema_version": "1",
-        "original_url": _safe_url(result.original_url),
+        "original_url": safe_url(result.original_url),
         "outcome": result.outcome,
         "started_at": result.started_at.astimezone(timezone.utc).isoformat(),
         "elapsed_ms": _milliseconds(result.elapsed_ms),
         "response": exchange,
         "redirects": [
-            {"source_url": _safe_url(hop.source_url), "status": hop.status,
-             "proposed_url": _safe_url(hop.proposed_url), "decision": hop.decision, "reason": hop.reason}
+            {"source_url": safe_url(hop.source_url), "status": hop.status,
+             "proposed_url": safe_url(hop.proposed_url), "decision": hop.decision, "reason": hop.reason}
             for hop in result.redirects
         ],
     }

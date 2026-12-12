@@ -1,12 +1,12 @@
 # Soral — Architecture
 
-**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Only Task 1 is authorized.
+**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Task 1 is approved and Task 2 is awaiting review.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
 ## 1. Purpose and limits
 
-Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation includes the approved offline foundation (`af26914`) and the Task 1 acquisition contracts, CLI and presentation.
+Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation includes the approved offline foundation (`af26914`) and single-URL HTTP acquisition, including the Task 1 contracts, CLI and presentation.
 
 Acquisition produces responses and metadata that storage can preserve. Analysis can use that evidence without repeating requests. Experimentation and Calibration evaluates the analysis and can inform revisions to earlier modules. The [roadmap](ROADMAP.md) defines the work order and authorization process.
 
@@ -121,9 +121,17 @@ Avoid including credentials, tokens, complete cookies, or personal data without 
 
 ## 5. Output and CLI
 
-The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema. Task 1 accepts request settings and validates presentation against injected synthetic results. A normal invocation returns `transport_unavailable` with exit code 1. Redirect decisions and budget enforcement require the later acquisition implementation.
+The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema. Task 1 accepts request settings and validates presentation against injected synthetic results. Task 2 uses the same result contract for real requests. Native transport loads only for `fetch`. An unavailable or incompatible build returns `transport_unavailable` with exit code 1.
 
-Keep the active request notice specified in D-005 separate from the security warning required by D-013. The planned notice is `Soral makes real HTTP requests; servers may log your activity.` and can be disabled with `soral config set warning false`. Offline commands do not display a network notice or create connections.
+### Task 2 transport decisions
+
+- Restrict acquisition to HTTP/1.1 with fresh connections. Resolve and authorize the destination before each hop, including redirects. Reject an answer set containing a disallowed address. Select the first authorized address and pin it without automatic failover. A socket callback refuses any IP or port outside the selected endpoint. A pre-request callback verifies the connected IP and port before HTTP headers can be sent. Disable inherited proxies, libcurl redirects, credential-file lookup and connection reuse.
+- Block private or local destinations by default. `--allow-private` does not allow scoped IPv6, unspecified, multicast, broadcast or recognized IPv6 transition/translation addresses. Evaluate IPv4-mapped addresses using the embedded IPv4 address. Reject ambiguous numeric authorities and user information in URLs.
+- Preserve the method on supported redirects. Strip custom headers and restore the default User-Agent on an origin change. Reject user headers that control the authority, proxy or HTTP framing. The configured NSS resolver handles hostnames. A deadline bounds how long acquisition waits for it, but an outstanding resolver call may finish after the deadline. Late results never initiate an HTTP connection.
+- Measure delivered decoded bytes in the body callback and derive retained length from the retained bytes. On incomplete responses, report encoded transferred bytes as unknown. On complete identity responses, use the independently measured body size. On complete compressed responses, use the encoded payload count if available. Charge body and header bytes across every hop. Keep the final or last usable exchange. The redirect list records decisions about prior responses.
+- Report observed timings and TLS verification state. Certificate fingerprints depend on backend certificate metadata. Report protocol and cipher details as unsupported for the initial adapter. No contract field requires PycURL objects. Full platform, build and metadata validation remains for Task 3.
+
+Keep the active request notice specified in D-005 separate from the security warning required by D-013. The notice is `Soral makes real HTTP requests; servers may log your activity.` and can be disabled with `soral config set warning false`. Offline commands do not display a network notice or create connections.
 
 ## 6. Evidence: initial schema
 

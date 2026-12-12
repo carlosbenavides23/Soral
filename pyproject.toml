@@ -7,6 +7,7 @@ name = "soral"
 dynamic = ["version"]
 description = "Experimental HTTP acquisition and static inventory CLI"
 requires-python = ">=3.11"
+dependencies = ["pycurl>=7.49.0"]
 
 [project.scripts]
 soral = "soral.cli:main"

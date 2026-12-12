@@ -72,7 +72,7 @@ class FetchTests(unittest.TestCase):
             self.assertEqual((code, err), (1, ""))
             self.assertEqual(json.loads(out)["error"], {
                 "code": "transport_unavailable",
-                "message": "HTTP transport is unavailable.",
+                "message": "HTTP transport is unavailable. A compatible PycURL/libcurl build with destination checks is required.",
                 "phase": "setup",
             })
             with contextlib.redirect_stdout(io.StringIO()) as offline:
@@ -242,7 +242,9 @@ class FetchTests(unittest.TestCase):
 
     def test_module_entry_point_with_pipes(self):
         completed = subprocess.run(
-            [sys.executable, "-m", "soral", "fetch", URL, "--format", "jsonl"],
+            [sys.executable, "-c",
+             "import runpy, sys; sys.modules['pycurl'] = None; runpy.run_module('soral', run_name='__main__')",
+             "fetch", URL, "--format", "jsonl"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
         )
         self.assertEqual((completed.returncode, completed.stderr), (1, ""))

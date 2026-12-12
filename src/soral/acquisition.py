@@ -11,23 +11,26 @@ Header = tuple[str, str]
 MissingReason = Literal["unsupported", "unavailable", "not_applicable", "redacted"]
 Outcome = Literal["complete", "partial", "failed"]
 ErrorCode = Literal[
-    "transport_unavailable", "blocked_by_policy", "redirect_limit", "dns_error",
-    "tls_error", "connection_error", "timeout", "premature_close", "body_limit",
-    "header_limit", "invalid_response",
+    "transport_unavailable", "blocked_by_policy", "private_destination", "redirect_limit", "dns_error",
+    "tls_error", "tls_verification", "connection_error", "timeout", "premature_close", "body_limit",
+    "header_limit", "invalid_response", "unsafe_request_header",
 ]
 Phase = Literal["setup", "destination", "connect", "tls", "headers", "body", "redirect", "transfer"]
 
 ERROR_MESSAGES: dict[ErrorCode, str] = {
-    "transport_unavailable": "HTTP transport is unavailable.",
+    "transport_unavailable": "HTTP transport is unavailable. A compatible PycURL/libcurl build with destination checks is required.",
     "blocked_by_policy": "The destination was blocked by network policy.",
+    "private_destination": "Private or local destination blocked. Use --allow-private to permit it explicitly.",
     "redirect_limit": "The redirect limit was reached.",
     "dns_error": "Destination resolution failed.",
     "tls_error": "TLS negotiation or verification failed.",
+    "tls_verification": "TLS certificate verification failed. Check the server certificate and trusted CA configuration.",
     "connection_error": "Connection failed.",
     "timeout": "The operation timed out.",
     "premature_close": "The response ended before the transfer completed.",
     "body_limit": "The decoded body limit was reached.",
     "header_limit": "The header limit was reached.",
+    "unsafe_request_header": "A custom header conflicts with HTTP destination or framing policy.",
     "invalid_response": "The response could not be read as HTTP.",
 }
 
@@ -140,7 +143,7 @@ class AcquisitionResult:
 
     @property
     def outcome(self) -> Outcome:
-        if self.error and self.error.code in {"blocked_by_policy", "redirect_limit"}:
+        if self.error and self.error.code in {"blocked_by_policy", "private_destination", "redirect_limit"}:
             return "failed"
         if self.response:
             if self.response.complete and self.error is None:

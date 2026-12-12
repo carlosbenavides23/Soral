@@ -1,6 +1,5 @@
-"""Parse single-URL fetch settings and present synthetic or unavailable results."""
+"""Parse single-URL fetch settings and present acquisition results."""
 from collections.abc import Callable
-from datetime import datetime, timezone
 import math
 import os
 import sys
@@ -8,9 +7,10 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .acquisition import (
-    HEADER_TOKEN, AcquisitionError, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
+    HEADER_TOKEN, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
 )
-from .acquisition_output import format_acquisition
+from .acquisition_output import format_acquisition, safe_url
+from .config import config_path, load
 from .contracts import sanitize
 
 Acquire = Callable[[AcquisitionRequest], AcquisitionResult]
@@ -101,6 +101,11 @@ def _color(stream) -> bool:
     return stream.isatty() and "NO_COLOR" not in os.environ
 
 
+def _confirm_redirect(url: str) -> bool:
+    print(f"Follow redirect to {safe_url(url)}? [y/N] ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip().lower() in {"y", "yes"}
+
+
 def run_fetch(args, acquire: Acquire | None) -> int:
     request = build_request(args, interactive=sys.stdin.isatty() and sys.stderr.isatty())
     if args.insecure:
@@ -109,11 +114,25 @@ def run_fetch(args, acquire: Acquire | None) -> int:
             label = f"\x1b[33m{label}\x1b[0m"
         print(f"{label}: TLS certificate verification disabled in request settings", file=sys.stderr)
     if acquire is None:
-        result = AcquisitionResult(
-            request.original_url,
-            datetime.now(timezone.utc),
-            error=AcquisitionError("transport_unavailable", "setup"),
-        )
+        from .fetch import fetch
+
+        try:
+            warning = load(config_path())["warning"]
+        except ValueError:
+            print("soral fetch: invalid local configuration", file=sys.stderr)
+            return 2
+        except PermissionError:
+            print("soral fetch: configuration access denied or rejected by symlink policy", file=sys.stderr)
+            return 1
+        except OSError:
+            print("soral fetch: unable to read local configuration", file=sys.stderr)
+            return 1
+
+        def notice():
+            if warning:
+                print("Soral makes real HTTP requests; servers may log your activity.", file=sys.stderr)
+
+        result = fetch(request, confirm=_confirm_redirect, on_start=notice)
     else:
         result = acquire(request)
     print(format_acquisition(

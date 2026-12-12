@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** HTTP Acquisition, Task 1 only.
+**Active work module:** HTTP Acquisition, Task 2 awaiting review.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -16,12 +16,12 @@
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017 and authorized Task 1.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Task 1 at `e3ca380`, and authorized Task 2.
 
 ## Next steps
 
-1. Review Task 1, validated with synthetic results.
-2. Obtain separate authorization before beginning Task 2.
+1. Review Task 2.
+2. Obtain separate authorization before beginning Task 3.
 
 ## Mandatory template for new entries
 
@@ -46,6 +46,20 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition Task 2 delivered for review
+
+The owner approved Task 1 at `e3ca380` and authorized Task 2. The module remains `in_progress`. Task 2 is `awaiting_review`. Added destination authorization, a single-exchange PycURL adapter and redirect orchestration in `src/soral/destination.py`, `src/soral/http_transport.py` and `src/soral/fetch.py`. Wired the existing CLI and result contract to the adapter, added the PycURL dependency, and updated the task status and implementation notes.
+
+Ran the focused suite using the existing PycURL environment and a fresh loopback-only namespace:
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1; /tmp/soral-check.LdhhoeoS/env/bin/python -W always::ResourceWarning -m unittest discover -s tests -v'
+```
+
+All 26 tests passed with CPython 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. Coverage includes destination rejection before TCP connections, IPv4 and IPv6 pinning, redirect outcomes and accumulated budgets, TLS failure and override, timeout phases, partial decoded bodies, and the `fetch` process entry point. The socket callback rejects unauthorized connection attempts, and the separate pre-request callback verifies the actual peer before sending HTTP. The existing foundation and synthetic CLI tests passed in the same run.
+
+Task 3's broader validation, public network acquisitions, Windows acquisition, and HTTP/2 or HTTP/3 checks remain outside this run. The Windows transport fails closed. Encoded byte counts on incomplete transfers and backend-dependent TLS details can be unavailable. The next permitted action is Task 2 review.
 
 ### HTTP Acquisition Task 1 delivered for review
 

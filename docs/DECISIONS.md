@@ -211,7 +211,7 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 
 - **Status:** approved by the project owner on 2026-12-12 following the [feasibility investigation](PYCURL-FEASIBILITY.md) at `e394880`.
 - **Decision:** use PycURL/libcurl behind the adapter described in D-004. This resolves the transport selection in D-004, D-010 and D-014.
-- **Scope:** the tested combination supports the required primitives with documented limitations. Minimum capabilities, portability and remaining validation cases stay open. HTTP Acquisition remains `pending` and requires separate authorization.
+- **Scope:** the tested combination supports the required primitives with documented limitations. Minimum capabilities, portability and remaining validation cases stay open. Transport selection did not authorize HTTP Acquisition implementation. See D-017 for the subsequent task authorization.
 
 ## D-017 — Individual acquisition contract and implementation plan
 
@@ -219,5 +219,5 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - **Approved:** cumulative transfer time, decoded body and header budgets across redirect chains, excluding time awaiting interactive confirmation. Measure transferred, decoded and retained bytes independently and use null for unreliable measurements.
 - **Approved:** redact sensitive metadata in every output mode and diagnostics. Preserve the original retained body bytes and disclose them explicitly with `--body`, using safe terminal representation and Base64 for JSON and JSONL. Use HTTP acquisition schema version 1, allow additive optional fields, and give explicit reasons for unavailable metadata.
 - **Approved:** apply D-017 outcome and exit-code precedence. Detect redirect interactivity with stdin and stderr terminal availability, detect colors independently, and maintain D-014 Unix interoperability.
-- **Authorization:** start HTTP Acquisition with Task 1 only and use `soral fetch` for the single-URL command. Subsequent tasks require separate authorization.
-- **Still open:** destination address classification, guarantees for IPv6 and connection reuse, minimum supported builds, and batch ordering, limits, cancellation and exit semantics. D-013 and D-014 remain authoritative.
+- **Authorization:** start HTTP Acquisition with Task 1 only and use `soral fetch` for the single-URL command. The owner approved Task 1 at `e3ca380` and authorized Task 2. Tasks 3 and 4 require separate authorization.
+- **Implementation:** Task 2 documents its initial address classification, socket and peer checks, and conservative header handling in the [architecture](ARCHITECTURE.md#task-2-transport-decisions). **Still open:** comprehensive destination and metadata validation, supported-build verification, and batch ordering, limits, cancellation and exit semantics. D-013 and D-014 remain authoritative.
