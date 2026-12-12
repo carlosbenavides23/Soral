@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-1. Conduct the authorized preparatory PycURL feasibility investigation.
+1. Resolve the remaining [feasibility questions](PYCURL-FEASIBILITY.md) before selecting a transport.
 2. Define HTTP acquisition contracts.
 3. Plan implementation.
 4. Obtain explicit user authorization before starting implementation.
@@ -48,6 +48,12 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — Preparatory PycURL investigation
+
+The owner authorized preparatory investigation only. Baseline HEAD was `7b066f5`. The foundation remains `approved` and HTTP Acquisition remains `pending`.
+
+Added `experiments/loopback_isolation.py` and [PYCURL-FEASIBILITY.md](PYCURL-FEASIBILITY.md) and updated this record. The report includes reproduction commands and runtime versions. A fresh network namespace isolated native IP traffic. Local HTTP returned 204 on IPv4 and IPv6. HTTPS rejected the untrusted certificate and succeeded with explicit trust. Destination enforcement, transfer limits, partial results and redirect controls remain unverified. D-004 stays provisional. No foundation tests were repeated.
 
 ### 2026-12-12 — Offline foundation approved
 
