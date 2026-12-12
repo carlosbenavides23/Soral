@@ -1,0 +1,154 @@
+"""Transport-independent contracts for single-URL HTTP acquisition."""
+from dataclasses import dataclass, field
+from datetime import datetime
+import re
+from typing import Literal
+
+from .contracts import ResultError
+
+HEADER_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+Header = tuple[str, str]
+MissingReason = Literal["unsupported", "unavailable", "not_applicable", "redacted"]
+Outcome = Literal["complete", "partial", "failed"]
+ErrorCode = Literal[
+    "transport_unavailable", "blocked_by_policy", "redirect_limit", "dns_error",
+    "tls_error", "connection_error", "timeout", "premature_close", "body_limit",
+    "header_limit", "invalid_response",
+]
+Phase = Literal["setup", "destination", "connect", "tls", "headers", "body", "redirect", "transfer"]
+
+ERROR_MESSAGES: dict[ErrorCode, str] = {
+    "transport_unavailable": "HTTP transport is unavailable.",
+    "blocked_by_policy": "The destination was blocked by network policy.",
+    "redirect_limit": "The redirect limit was reached.",
+    "dns_error": "Destination resolution failed.",
+    "tls_error": "TLS negotiation or verification failed.",
+    "connection_error": "Connection failed.",
+    "timeout": "The operation timed out.",
+    "premature_close": "The response ended before the transfer completed.",
+    "body_limit": "The decoded body limit was reached.",
+    "header_limit": "The header limit was reached.",
+    "invalid_response": "The response could not be read as HTTP.",
+}
+
+
+@dataclass(frozen=True)
+class AcquisitionSettings:
+    connect_timeout: float = 5.0
+    timeout: float = 30.0
+    max_body_size: int = 10 * 1024 * 1024
+    max_header_size: int = 128 * 1024
+    max_redirects: int = 5
+    redirect_mode: Literal["never", "prompt", "follow"] = "never"
+    allow_private: bool = False
+    verify_tls: bool = True
+
+
+@dataclass(frozen=True)
+class AcquisitionRequest:
+    original_url: str
+    method: Literal["GET", "HEAD", "OPTIONS"]
+    user_agent: str
+    headers: tuple[Header, ...]
+    settings: AcquisitionSettings
+
+
+@dataclass(frozen=True)
+class AcquisitionError(ResultError):
+    code: ErrorCode
+    message: str = field(init=False)
+    phase: Phase
+    hop_index: int | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "message", ERROR_MESSAGES[self.code])
+
+
+@dataclass(frozen=True)
+class HeaderBlock:
+    status: int | None
+    headers: tuple[Header, ...]
+    kind: Literal["interim", "final", "trailer"]
+
+
+@dataclass(frozen=True)
+class TLSInfo:
+    verification: Literal["verified", "failed", "disabled"] | None = None
+    protocol: str | None = None
+    cipher: str | None = None
+    certificate_sha256: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class Timings:
+    connect_ms: float | None = None
+    tls_ms: float | None = None
+    first_byte_ms: float | None = None
+    total_ms: float | None = None
+
+
+@dataclass(frozen=True)
+class Exchange:
+    requested_url: str
+    effective_url: str | None = None
+    method: str | None = None
+    sent_headers: tuple[Header, ...] | None = None
+    remote_ip: str | None = None
+    http_version: str | None = None
+    status: int | None = None
+    header_blocks: tuple[HeaderBlock, ...] | None = None
+    body: bytes | None = None
+    complete: bool = False
+    transferred_bytes: int | None = None
+    decoded_bytes: int | None = None
+    header_bytes_encountered: int | None = None
+    header_bytes_retained: int | None = None
+    tls: TLSInfo | None = None
+    timings: Timings | None = None
+
+    @property
+    def retained_bytes(self) -> int | None:
+        return None if self.body is None else len(self.body)
+
+    @property
+    def has_partial_data(self) -> bool:
+        return bool(self.body or any(
+            block.status is not None or block.headers for block in self.header_blocks or ()
+        ))
+
+
+@dataclass(frozen=True)
+class Redirect:
+    source_url: str
+    status: int
+    proposed_url: str | None
+    decision: Literal["followed", "declined", "blocked", "not_followed", "limit", "invalid"]
+    reason: Literal["automatic", "confirmed", "user_declined", "non_interactive",
+                    "blocked_by_policy", "redirect_limit", "invalid_destination"]
+
+
+@dataclass(frozen=True)
+class AcquisitionResult:
+    original_url: str
+    started_at: datetime
+    elapsed_ms: float | None = None
+    response: Exchange | None = None
+    redirects: tuple[Redirect, ...] = ()
+    error: AcquisitionError | None = None
+    # Override default reasons using JSON Pointer paths, e.g. /response/tls.
+    missing: dict[str, MissingReason] = field(default_factory=dict)
+
+    @property
+    def outcome(self) -> Outcome:
+        if self.error and self.error.code in {"blocked_by_policy", "redirect_limit"}:
+            return "failed"
+        if self.response:
+            if self.response.complete and self.error is None:
+                return "complete"
+            if self.response.complete or self.response.has_partial_data:
+                return "partial"
+        return "failed"
+
+    @property
+    def exit_code(self) -> int:
+        return {"complete": 0, "partial": 3, "failed": 1}[self.outcome]

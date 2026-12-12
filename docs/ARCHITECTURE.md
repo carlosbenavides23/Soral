@@ -6,7 +6,7 @@
 
 ## 1. Purpose and limits
 
-Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation is the approved offline foundation (`af26914`).
+Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation includes the approved offline foundation (`af26914`) and the Task 1 acquisition contracts, CLI and presentation.
 
 Acquisition produces responses and metadata that storage can preserve. Analysis can use that evidence without repeating requests. Experimentation and Calibration evaluates the analysis and can inform revisions to earlier modules. The [roadmap](ROADMAP.md) defines the work order and authorization process.
 
@@ -65,13 +65,13 @@ The owner approved D-017. The following names describe data and responsibilities
 | Result | Reuse the foundation's target and error concepts. Include `outcome`, `response`, `redirects`, `started_at`, `elapsed_ms` and optional `error` with stable `code`, safe `message`, `phase` and optional hop index. Use interruption reasons such as timeout, premature close, body limit or header limit. |
 | Presentation | Render a redacted view from the result. Reuse the existing sanitizer and JSON formatting where applicable. Keep policy, presentation and transport independent. Defer the H08 split until justified by growth. |
 
-TLS fields cover verification state, protocol, cipher and certificate summaries when available. Record connection, TLS completion, first byte and total time as cumulative milliseconds from the start of each exchange. Use UTC timestamps with an explicit offset. Represent missing observations as `null` with a reason keyed by field path (`unsupported`, `unavailable`, `not_applicable` or `redacted`). Zero and empty values denote observations.
+TLS fields cover verification state, protocol, cipher and certificate summaries when available. Record connection, TLS completion, first byte and total time as cumulative milliseconds from the start of each exchange. Use UTC timestamps with an explicit offset. Represent missing observations as `null` with a reason in `missing` keyed by JSON Pointer path (`unsupported`, `unavailable`, `not_applicable` or `redacted`). Zero and empty values denote observations.
 
 ### Accounting and outcomes
 
 - Report `transferred_bytes` for known encoded payload bytes excluding headers and framing, `decoded_bytes` for bytes delivered after content decoding, and `retained_bytes` for the actual bytes kept. Count delivered bytes independently and derive retained length from the retained data. Use null for an unreliable transferred count. The observed 31-byte prefix with a zero download counter illustrates the distinction.
 - Use one transfer deadline and cumulative decoded body and header budgets across the chain, with connection time bounded by the remaining deadline and the connection limit. Exclude human prompt time from the transfer budget. Include status lines, delimiters, interim blocks and trailers in header accounting. Separate retained whole header lines from the amount encountered. Keep the reason for any cutoff. D-014 defaults remain provisional.
-- A fully received response is `complete` (0), including 404, 500, HEAD without a body and an intentionally unfollowed redirect. An interrupted response with usable response headers or body is `partial` (3). Operational failure before any usable response or a security rejection is `failed` (1). For a prohibited next hop, preserve earlier observations and give rejection precedence. Use code 1 for an exhausted redirect limit with a requested continuation. Invalid arguments or configuration use 2 before acquisition.
+- A fully received response is `complete` (0), including 404, 500, HEAD without a body and an intentionally unfollowed redirect. An interrupted acquisition with usable response headers or body is `partial` (3). This includes an ordinary transport interruption after a usable response from an earlier hop. Operational failure before any usable response or a security rejection is `failed` (1). For a prohibited next hop, preserve earlier observations and give rejection precedence. Use code 1 for an exhausted redirect limit with a requested continuation. Invalid arguments or configuration use 2 before acquisition.
 
 ### Output and privacy
 
@@ -79,7 +79,7 @@ Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`.
 
 Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, escape controls and represent binary data safely. Base64 preserves bytes and provides no confidentiality.
 
-Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets.
+Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets. Task 1 displays the URL origin and masks user information, non-root path, query and fragment. Header names and order remain visible, while values are masked except for allowlisted content lengths and known content encodings. Structured errors use fixed messages. Machine-readable output includes the redacted metadata regardless of `--verbose`; that flag extends the text view.
 
 Treat a session as interactive for D-013 when stdin and stderr are terminals. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
 
@@ -121,7 +121,7 @@ Avoid including credentials, tokens, complete cookies, or personal data without 
 
 ## 5. Output and CLI
 
-The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema.
+The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema. Task 1 accepts request settings and validates presentation against injected synthetic results. A normal invocation returns `transport_unavailable` with exit code 1. Redirect decisions and budget enforcement require the later acquisition implementation.
 
 Keep the active request notice specified in D-005 separate from the security warning required by D-013. The planned notice is `Soral makes real HTTP requests; servers may log your activity.` and can be disabled with `soral config set warning false`. Offline commands do not display a network notice or create connections.
 

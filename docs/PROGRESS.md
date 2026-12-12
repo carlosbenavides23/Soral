@@ -20,8 +20,8 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-1. Implement and validate Task 1 with synthetic results.
-2. Submit Task 1 for review. Further tasks require separate authorization.
+1. Review Task 1, validated with synthetic results.
+2. Obtain separate authorization before beginning Task 2.
 
 ## Mandatory template for new entries
 
@@ -46,6 +46,14 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition Task 1 delivered for review
+
+The module remains `in_progress`. Task 1 is implemented, tested and awaiting review. Its baseline is the approval commit `c4bf125`. Added `src/soral/acquisition.py`, `src/soral/acquisition_output.py`, `src/soral/fetch_cli.py` and `tests/test_fetch.py`. Updated `src/soral/cli.py`, README, architecture, roadmap and this record.
+
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -v` passed 17 tests on Linux with Python 3.15.2. Eight tests cover synthetic request settings and outcomes, duplicate headers, unavailable observations, binary fidelity, redaction, prompt eligibility, terminal color, and JSONL through pipes. Nine cover the offline foundation. The synthetic cases exercise the CLI with an injected result provider.
+
+The normal command reports `transport_unavailable` and opens no connection. Use `soral fetch https://example.invalid/ --format jsonl` to inspect the structured result and stream separation. Header and URL redaction is conservative. Explicit body output can contain sensitive bytes. Destination validation, redirect execution, transfer accounting and transport-level tests belong to later tasks. No network experiments were needed. Next permitted action is review of Task 1.
 
 ### HTTP Acquisition Task 1 authorized
 

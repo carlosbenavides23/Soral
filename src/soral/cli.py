@@ -3,15 +3,20 @@ import sys
 from . import __version__
 from .config import config_path, load, save
 from .contracts import render, sanitize
+from .fetch_cli import Acquire, FetchArgumentError, add_fetch_arguments, run_fetch
 
 class SoralArgumentParser(argparse.ArgumentParser):
     def error(self, message):
+        # argparse includes argument values in some errors, including custom headers.
+        if getattr(self, "hide_argument_values", False):
+            message = "invalid fetch arguments (see soral fetch --help)"
         super().error(sanitize(message))
 
 
-# Exit code 3 is reserved until commands can produce partial results.
-def main(argv=None):
-    parser = SoralArgumentParser(prog="soral", description="Experimental offline Soral foundation; no HTTP commands yet.")
+def main(argv=None, *, acquire: Acquire | None = None):
+    argv = sys.argv[1:] if argv is None else argv
+    parser = SoralArgumentParser(prog="soral", description="Experimental HTTP acquisition and static inventory CLI.")
+    parser.hide_argument_values = bool(argv and argv[0] == "fetch")
     parser.add_argument("--version", action="version", version=f"soral {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     version = sub.add_parser("version", help="show version")
@@ -23,7 +28,28 @@ def main(argv=None):
     set_parser = actions.add_parser("set")
     set_parser.add_argument("key", choices=("warning",))
     set_parser.add_argument("value", choices=("true", "false"))
-    args = parser.parse_args(argv)
+    fetch = sub.add_parser(
+        "fetch", help="prepare a single HTTP acquisition (transport unavailable)", allow_abbrev=False,
+    )
+    fetch.hide_argument_values = True
+    # argparse gained its color attribute in Python 3.14. Keep fetch help and
+    # diagnostics plain so forced color cannot decorate a pipe.
+    if hasattr(fetch, "color"):
+        fetch.color = False
+        if parser.hide_argument_values:
+            parser.color = False
+    add_fetch_arguments(fetch)
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        if args.command == "fetch":
+            fetch.error("unrecognized arguments")
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
+    if args.command == "fetch":
+        try:
+            return run_fetch(args, acquire)
+        except FetchArgumentError as exc:
+            print(f"soral fetch: {exc}", file=sys.stderr)
+            return 2
     try:
         if args.command == "version":
             data = {"version": __version__, "schema_version": "1"}
