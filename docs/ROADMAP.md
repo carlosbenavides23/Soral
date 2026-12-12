@@ -10,7 +10,7 @@ The existing offline CLI foundation is `approved` at `af26914`. The separately a
 2. **Information and Evidence Storage** — Preserve acquired responses, resources, metadata, and integrity information. Support offline verification and reuse of evidence.
 3. **Analysis** — Extract and analyze relevant information from acquired web content and resources. Keep observations traceable to the evidence they came from and distinguish them from inferences.
 4. **Experimentation and Calibration** — Evaluate analysis with controlled and real-world cases, identify limitations, measure results, and improve the analysis iteratively. Findings may lead to revisiting earlier modules.
-5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
+5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work. D-018 owner validation recorded deferred presentation observations in `docs/PROGRESS.md` for this module.
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
 HTTP Acquisition is completed and `approved`. Information and Evidence Storage is `awaiting_review` under D-018. The remaining four modules are `pending`.

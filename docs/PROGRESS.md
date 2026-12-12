@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-Independent re-review of the corrected Information and Evidence Storage checkpoint against D-018 is the next permitted step. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
+Final independent re-review of the Information and Evidence Storage checkpoint against D-018 is pending. The owner has completed manual validation and recorded its results below. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
 
 ## Mandatory template for new entries
 
@@ -45,6 +45,14 @@ Independent re-review of the corrected Information and Evidence Storage checkpoi
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — Owner manual validation of D-018
+
+The project owner reports that all ten manual scenarios passed. They covered individual acquisition and saving; filesystem layout and permissions; listing and structured output; retrieval and body recovery; redirects and hop selection; batches, duplicate targets and run grouping; failed acquisition storage and verification; budget exhaustion and scheduling stop; portability, tampering and modified body rejection; and protection of existing records. Final verification confirmed seven valid original evidence records and seven verified body artifacts.
+
+Four non-blocking presentation observations are deferred to the User Experience module. `evidence show --verbose` embeds JSON in text output instead of organized human-readable sections consistent with `fetch --verbose`. That output also repeats information between `response` and `exchanges`. Review presentation without prematurely changing structured output contracts. `producer.tls_backend` is unnecessarily redacted. The active acquisition warning sometimes appears after the first batch result. Investigate stdout/stderr ordering during UX work. The underlying cause has not been confirmed.
+
+D-018 remains `awaiting_review`. Final independent review and explicit owner approval are pending. No code changes or automated tests were part of this manual validation documentation update.
 
 ### 2026-12-12 — D-018 corrections after independent re-review
 
