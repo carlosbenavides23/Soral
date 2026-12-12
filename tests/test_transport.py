@@ -9,12 +9,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 import os
 from pathlib import Path
+import select
+import signal
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -136,11 +138,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             try:
-                self.wfile.write(body[:13] if path in {"/cut", "/slow"} else body)
+                self.wfile.write(body[:13] if path in {"/cut", "/slow", "/batch-hold"} else body)
             except OSError:
                 return
         if path == "/slow":
             sleep(0.45)
+        if path == "/batch-hold":
+            self.server.partial_sent.set()
+            self.server.release.wait(6)
 
     do_HEAD = do_GET
     do_OPTIONS = do_GET
@@ -157,11 +162,14 @@ def serving(address="127.0.0.1", *, tls=None, port=0):
             server.socket = tls.wrap_socket(server.socket, server_side=True)
         server.seen = []
         server.foreign = None
+        server.partial_sent = Event()
+        server.release = Event()
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.015}, daemon=True)
         worker.start()
         try:
             yield server
         finally:
+            server.release.set()
             server.shutdown()
             worker.join()
 
@@ -413,6 +421,74 @@ class NativeTests(unittest.TestCase):
             self.assertNotIn("[y/N]", non_interactive.stderr)
             self.assertEqual(proxy.connections, 0)
             self.assertEqual(origin.connections, 7)
+
+    def test_batch_targets_keep_independent_budgets_headers_and_policy(self):
+        with serving() as origin, serving() as receiver, tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, SORAL_CONFIG_HOME=directory)
+            base = f"http://127.0.0.1:{origin.server_port}"
+            receiver_base = f"http://127.0.0.1:{receiver.server_port}"
+            origin.foreign = receiver_base + "/via-redirect"
+            command = [sys.executable, "-m", "soral", "fetch", base + "/foreign", receiver_base + "/direct",
+                       "--follow", "--format", "json", "--max-body-size", "5", "--header", "X-Key: private"]
+            blocked = subprocess.run(command, capture_output=True, text=True, env=env, timeout=5)
+            self.assertEqual(blocked.returncode, 1)
+            self.assertEqual((origin.connections, receiver.connections), (0, 0))
+            self.assertTrue(all(item["error"]["code"] == "private_destination" for item in json.loads(blocked.stdout)))
+            self.assertNotIn("servers may log", blocked.stderr)
+
+            done = subprocess.run([*command, "--allow-private"], capture_output=True, text=True, env=env, timeout=5)
+            self.assertEqual(done.returncode, 3, done.stderr)
+            items = {item["original_url"]: item for item in json.loads(done.stdout)}
+            self.assertEqual(items[base + "/foreign"]["response"]["retained_bytes"], 3)
+            self.assertEqual(items[receiver_base + "/direct"]["response"]["retained_bytes"], 5)
+            self.assertEqual({path: value for path, _, value, _ in receiver.seen},
+                             {"/via-redirect": None, "/direct": "private"})
+            self.assertEqual(done.stderr.count("servers may log"), 1)
+            self.assertNotIn('["X-Key", "private"]', done.stdout)
+
+    def test_batch_interrupt_keeps_complete_and_partial_results(self):
+        with serving() as origin, tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, SORAL_CONFIG_HOME=directory)
+            base = f"http://127.0.0.1:{origin.server_port}"
+            command = [sys.executable, "-m", "soral", "fetch", base + "/fast", base + "/batch-hold",
+                       base + "/never", "--concurrency", "1", "--allow-private", "--format", "json", "--body"]
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  stdin=subprocess.DEVNULL, text=True, env=env) as proc:
+                try:
+                    self.assertTrue(origin.partial_sent.wait(4))
+                    # The server has sent the partial prefix and remains stalled.
+                    self.assertTrue(select.select([proc.stdout], [], [], 4)[0])
+                    proc.send_signal(signal.SIGINT)
+                    stdout, stderr = proc.communicate(timeout=4)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+            self.assertEqual(proc.returncode, 130, stderr)
+            complete, partial = json.loads(stdout)
+            self.assertEqual(complete["outcome"], "complete")
+            self.assertEqual((partial["outcome"], partial["error"]["code"]), ("partial", "cancelled"))
+            self.assertEqual(b64decode(partial["response"]["body"]["data"]), BODY[:13])
+            self.assertEqual([entry[0] for entry in origin.seen], ["/fast", "/batch-hold"])
+
+    def test_batch_jsonl_emits_before_stdin_eof_and_can_stop_waiting(self):
+        with serving() as origin, tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, SORAL_CONFIG_HOME=directory)
+            base = f"http://127.0.0.1:{origin.server_port}"
+            command = [sys.executable, "-m", "soral", "fetch", "--input", "-", "--format", "jsonl", "--allow-private"]
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  stdin=subprocess.PIPE, text=True, env=env) as proc:
+                try:
+                    proc.stdin.write(base + "/fast\n")
+                    proc.stdin.flush()
+                    self.assertTrue(select.select([proc.stdout], [], [], 4)[0])
+                    self.assertEqual(json.loads(proc.stdout.readline())["outcome"], "complete")
+                    proc.send_signal(signal.SIGINT)
+                    self.assertEqual(proc.wait(timeout=4), 130)
+                    self.assertEqual(proc.stdout.read(), "")
+                    self.assertNotIn("Traceback", proc.stderr.read())
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
 
     def test_tls_verification_and_connect_timeout_phase(self):
         with tempfile.TemporaryDirectory() as directory:

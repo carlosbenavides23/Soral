@@ -13,11 +13,12 @@ Outcome = Literal["complete", "partial", "failed"]
 ErrorCode = Literal[
     "transport_unavailable", "blocked_by_policy", "private_destination", "redirect_limit", "dns_error",
     "tls_error", "tls_verification", "connection_error", "timeout", "premature_close", "body_limit",
-    "header_limit", "invalid_response", "unsafe_request_header",
+    "header_limit", "invalid_response", "unsafe_request_header", "cancelled",
 ]
 Phase = Literal["setup", "destination", "connect", "tls", "headers", "body", "redirect", "transfer"]
 
 ERROR_MESSAGES: dict[ErrorCode, str] = {
+    "cancelled": "Acquisition cancelled.",
     "transport_unavailable": "HTTP transport is unavailable. A compatible PycURL/libcurl build with destination checks is required.",
     "blocked_by_policy": "The destination was blocked by network policy.",
     "private_destination": "Private or local destination blocked. Use --allow-private to permit it explicitly.",

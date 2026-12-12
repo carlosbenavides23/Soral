@@ -7,6 +7,7 @@ import re
 import socket
 import ssl
 import sys
+from threading import Event
 from time import monotonic
 
 from .acquisition import (
@@ -168,14 +169,23 @@ def _failure(c, native_error: int, *, sent: bool, secure: bool, connected: bool)
 
 def exchange(c, request: AcquisitionRequest, destination: Destination, address: Address, *,
              deadline: float, connect_deadline: float, body_budget: int,
-             header_budget: int, hop: int) -> tuple[Exchange | None, AcquisitionError | None]:
+             header_budget: int, hop: int, cancel: Event | None = None) -> tuple[Exchange | None, AcquisitionError | None]:
     capture = Capture(body_budget, header_budget)
     secure = destination.scheme == "https"
     rejected = False
+    cancelled = False
     verified_peer = None
+
+    def stopping():
+        nonlocal cancelled
+        if cancel is not None and cancel.is_set():
+            cancelled = True
+        return cancelled
 
     def open_socket(purpose, candidate):
         nonlocal rejected
+        if stopping():
+            return c.SOCKET_BAD
         valid = (
             purpose == c.SOCKTYPE_IPCXN and candidate.family in {socket.AF_INET, socket.AF_INET6}
             and candidate.socktype & ~SOCKET_FLAGS == socket.SOCK_STREAM and candidate.protocol in {0, socket.IPPROTO_TCP}
@@ -193,6 +203,8 @@ def exchange(c, request: AcquisitionRequest, destination: Destination, address: 
 
     def check_peer(peer_ip, _local_ip, peer_port, _local_port):
         nonlocal rejected, verified_peer
+        if stopping():
+            return c.PREREQFUNC_ABORT
         if rejected or not _target_matches(peer_ip, peer_port, address, destination.port):
             rejected = True
             return c.PREREQFUNC_ABORT
@@ -226,6 +238,9 @@ def exchange(c, request: AcquisitionRequest, destination: Destination, address: 
             )
             for option, value in options:
                 client.setopt(option, value)
+            if cancel is not None:
+                client.setopt(c.NOPROGRESS, False)
+                client.setopt(c.XFERINFOFUNCTION, lambda *_: int(stopping()))
             if destination.literal is None:
                 pinned = f"[{address}]" if isinstance(address, IPv6Address) else str(address)
                 client.setopt(c.RESOLVE, [f"{destination.host}:{destination.port}:{pinned}"])
@@ -244,6 +259,8 @@ def exchange(c, request: AcquisitionRequest, destination: Destination, address: 
         except (AttributeError, TypeError, ValueError, c.error):
             raise TransportUnavailable from None
 
+        if stopping():
+            return None, AcquisitionError("cancelled", "connect", hop)
         native_error = None
         try:
             client.perform()
@@ -260,6 +277,8 @@ def exchange(c, request: AcquisitionRequest, destination: Destination, address: 
         connect_ms = _timing(client, c, "CONNECT_TIME_T")
         tls_ms = _timing(client, c, "APPCONNECT_TIME_T")
         failure = capture.error
+        if failure is None and cancelled:
+            failure = ("cancelled", "transfer" if capture.sent is not None else "connect")
         if failure is None and native_error is not None:
             failure = _failure(c, native_error, sent=capture.sent is not None, secure=secure, connected=connect_ms is not None)
         if failure is None and capture.status is None:

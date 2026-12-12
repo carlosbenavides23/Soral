@@ -16,7 +16,6 @@ class SoralArgumentParser(argparse.ArgumentParser):
 def main(argv=None, *, acquire: Acquire | None = None):
     argv = sys.argv[1:] if argv is None else argv
     parser = SoralArgumentParser(prog="soral", description="Experimental HTTP acquisition and static inventory CLI.")
-    parser.hide_argument_values = bool(argv and argv[0] == "fetch")
     parser.add_argument("--version", action="version", version=f"soral {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     version = sub.add_parser("version", help="show version")
@@ -29,17 +28,19 @@ def main(argv=None, *, acquire: Acquire | None = None):
     set_parser.add_argument("key", choices=("warning",))
     set_parser.add_argument("value", choices=("true", "false"))
     fetch = sub.add_parser(
-        "fetch", help="acquire a single HTTP URL", allow_abbrev=False,
+        "fetch", help="acquire one or more HTTP URLs", allow_abbrev=False,
     )
     fetch.hide_argument_values = True
     # argparse gained its color attribute in Python 3.14. Keep fetch help and
     # diagnostics plain so forced color cannot decorate a pipe.
     if hasattr(fetch, "color"):
         fetch.color = False
-        if parser.hide_argument_values:
-            parser.color = False
     add_fetch_arguments(fetch)
-    args, unknown = parser.parse_known_args(argv)
+    if argv and argv[0] == "fetch":
+        args, unknown = fetch.parse_known_intermixed_args(argv[1:])
+        args.command = "fetch"
+    else:
+        args, unknown = parser.parse_known_args(argv)
     if unknown:
         if args.command == "fetch":
             fetch.error("unrecognized arguments")

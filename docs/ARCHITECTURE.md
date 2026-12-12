@@ -6,7 +6,7 @@
 
 ## 1. Purpose and limits
 
-Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation includes the approved offline foundation (`af26914`) and single-URL HTTP acquisition, including the Task 1 contracts, CLI and presentation.
+Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation includes the approved offline foundation (`af26914`) and individual and batch HTTP acquisition.
 
 Acquisition produces responses and metadata that storage can preserve. Analysis can use that evidence without repeating requests. Experimentation and Calibration evaluates the analysis and can inform revisions to earlier modules. The [roadmap](ROADMAP.md) defines the work order and authorization process.
 
@@ -75,13 +75,13 @@ TLS fields cover verification state, protocol, cipher and certificate summaries 
 
 ### Output and privacy
 
-Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`. Leave the offline schema intact. JSON contains one result document for a single URL. JSONL emits the same object on one line. Allow additive optional fields and version incompatible changes. Validate with fixtures before freezing the contract.
+Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`. Leave the offline schema intact. JSON contains one result document for a single URL. Batch JSON streams an array of the same result objects. JSONL emits and flushes one object per completed acquisition. Allow additive optional fields and version incompatible changes. Validate with fixtures before freezing the contract.
 
 Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, keep LF line breaks, normalize CRLF to LF, and escape other controls. Display non-UTF-8 or NUL-containing bodies as Base64. Base64 preserves bytes and provides no confidentiality.
 
 Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets. Show ordinary URL paths. Omit user information, the entire query and the fragment, and mask path parameters and values associated with recognized credential or token labels. Keep header names, order and duplicates. Allow values for standard descriptive and protocol headers such as Host, User-Agent, Accept, Content-Type, Server, and Date. Mask authentication and cookie values and all unlisted values, including custom headers. Apply the same URL rule to redirect prompts. Redaction cannot identify every secret embedded in otherwise ordinary paths or header values. Structured errors use fixed messages. Machine-readable output includes the redacted metadata regardless of `--verbose`; that flag extends the text view. Text uses Request, Response, and Transfer sections. Timings display two decimal places in text and retain numeric precision in JSON and JSONL, and certificate fingerprints appear on separate text lines.
 
-Treat a session as interactive for D-013 when stdin and stderr are terminals. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
+Treat a single-target session as interactive for D-013 when stdin and stderr are terminals. Input-file and multi-URL invocations never prompt. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
 
 ### Downloads and types
 
@@ -121,7 +121,7 @@ Avoid including credentials, tokens, complete cookies, or personal data without 
 
 ## 5. Output and CLI
 
-The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema. Task 1 accepts request settings and validates presentation against injected synthetic results. Task 2 uses the same result contract for real requests. Native transport loads only for `fetch`. An unavailable or incompatible build returns `transport_unavailable` with exit code 1.
+The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for individual and batch acquisition and approves the acquisition output schema. Task 1 accepts request settings and validates presentation against injected synthetic results. Task 2 uses the same result contract for real requests. Native transport loads only for `fetch`. An unavailable or incompatible build returns `transport_unavailable` with exit code 1.
 
 ### Task 2 transport decisions
 
@@ -132,6 +132,12 @@ The CLI separates presentation from the information collected internally. The ap
 - Report observed timings and TLS verification state. Certificate fingerprints depend on backend certificate metadata. Report protocol and cipher details as unsupported for the initial adapter. No contract field requires PycURL objects. Task 3 checked production acquisition over HTTP/1.1 on Fedora with PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. Windows acquisition fails closed because the pre-connection socket hook is documented for Unix. HTTP/2 and HTTP/3 remain disabled. The validated build does not establish a minimum supported build or validate macOS.
 
 Keep the active request notice specified in D-005 separate from the security warning required by D-013. The notice is `Soral makes real HTTP requests; servers may log your activity.` and can be disabled with `soral config set warning false`. Offline commands do not display a network notice or create connections.
+
+### Task 4 batch scheduling
+
+One positional URL without `--input` uses the single-target path. Otherwise, process positional URLs first, then sources in option order. Read one nonblank URL per line and retain duplicates. The configurable thread pool starts at most five acquisitions by default, with one input target allowed to wait ahead. A single writer consumes results in completion order and flushes each JSONL record. Workers use the existing acquisition path with separate handles, budgets and results. Outstanding native resolver calls also have a separate limit equal to the configured concurrency, and an expired resolver call holds its slot until it returns.
+
+On Ctrl+C, stop scheduling and use cooperative cancellation during resolution and native transfer. Emit results already available and cancellation results for active targets, preserving partial responses. Close the JSON array before returning exit 130. Native callbacks determine cancellation latency when a transfer is idle. Late resolver answers are ignored. When a streaming input error occurs, reject further input, emit work already started, and return exit 2.
 
 ## 6. Evidence: initial schema
 

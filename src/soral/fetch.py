@@ -2,6 +2,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
+from threading import Event, Semaphore
 from time import monotonic
 from urllib.parse import urljoin
 
@@ -26,7 +27,7 @@ def _locations(response: Exchange) -> list[str]:
 
 def fetch(
     request: AcquisitionRequest, *, confirm: Callable[[str], bool],
-    on_start: Callable[[], None],
+    on_start: Callable[[], None], cancel: Event | None = None, resolver_slots: Semaphore | None = None,
 ) -> AcquisitionResult:
     started_at = datetime.now(timezone.utc)
     start = monotonic()
@@ -61,12 +62,17 @@ def fetch(
         connect_deadline = min(monotonic() + settings.connect_timeout, deadline)
         try:
             destination = parse_destination(url)
-            address = authorize(destination, allow_private=settings.allow_private, deadline=connect_deadline)
+            address = authorize(
+                destination, allow_private=settings.allow_private, deadline=connect_deadline,
+                cancel=cancel, slots=resolver_slots,
+            )
         except DestinationError as exc:
             if proposed is not None and exc.code in {"blocked_by_policy", "private_destination"}:
                 redirects[-1] = replace(proposed, decision="blocked", reason="blocked_by_policy")
             return finish(AcquisitionError(exc.code, "destination", hop))
 
+        if cancel is not None and cancel.is_set():
+            return finish(AcquisitionError("cancelled", "destination", hop))
         if hop == 0:
             on_start()
         if previous is not None and destination.origin != previous.origin:
@@ -75,7 +81,7 @@ def fetch(
         try:
             current, error = exchange(
                 c, request, destination, address, deadline=deadline, connect_deadline=connect_deadline,
-                body_budget=body_left, header_budget=headers_left, hop=hop,
+                body_budget=body_left, header_budget=headers_left, hop=hop, cancel=cancel,
             )
         except TransportUnavailable:
             return finish(AcquisitionError("transport_unavailable", "setup", hop))

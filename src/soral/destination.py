@@ -4,7 +4,7 @@ import ipaddress
 from queue import Empty, Queue
 import re
 import socket
-from threading import Thread
+from threading import Event, Semaphore, Thread
 from time import monotonic
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -104,44 +104,73 @@ def _allowed(address: Address, allow_private: bool) -> bool:
     return canonical not in SPECIAL_V4
 
 
-def _resolve(host: str, port: int, deadline: float) -> list[Address]:
-    # getaddrinfo has no portable deadline. Only the resolver runs in this daemon,
-    # and any late answer is ignored. It cannot initiate an acquisition.
+def _resolve(
+    host: str, port: int, deadline: float, cancel: Event | None, slots: Semaphore | None,
+) -> list[Address]:
+    # getaddrinfo has no portable deadline. A late answer cannot start an
+    # acquisition. In a batch the slot stays held until the native call returns.
     answer: Queue[list[Address] | DestinationError] = Queue(maxsize=1)
+
+    def wait_time() -> float:
+        if cancel is not None and cancel.is_set():
+            raise DestinationError("cancelled")
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise DestinationError("timeout")
+        return min(remaining, 0.05) if cancel is not None else remaining
+
+    if slots is not None:
+        while not slots.acquire(timeout=wait_time()):
+            pass
 
     def lookup():
         try:
+            if cancel is not None and cancel.is_set():
+                return
             records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
             if any(family == socket.AF_INET6 and sockaddr[3] for family, _, _, _, sockaddr in records):
                 answer.put(DestinationError("blocked_by_policy"))
                 return
-            addresses = [
+            answer.put([
                 ipaddress.ip_address(sockaddr[0])
                 for family, _, _, _, sockaddr in records
                 if family in {socket.AF_INET, socket.AF_INET6}
-            ]
+            ])
         except (OSError, ValueError):
-            addresses = []
-        answer.put(addresses)
+            answer.put([])
+        finally:
+            if slots is not None:
+                slots.release()
 
-    remaining = deadline - monotonic()
-    if remaining <= 0:
-        raise DestinationError("timeout")
-    Thread(target=lookup, daemon=True).start()
     try:
-        resolved = answer.get(timeout=max(0, deadline - monotonic()))
-    except Empty:
-        raise DestinationError("timeout") from None
+        wait_time()
+        Thread(target=lookup, daemon=True).start()
+    except BaseException:
+        if slots is not None:
+            slots.release()
+        raise
+
+    while True:
+        try:
+            resolved = answer.get(timeout=wait_time())
+            break
+        except Empty:
+            continue
     if isinstance(resolved, DestinationError):
         raise resolved
     return resolved
 
 
-def authorize(destination: Destination, *, allow_private: bool, deadline: float) -> Address:
+def authorize(
+    destination: Destination, *, allow_private: bool, deadline: float, cancel: Event | None = None,
+    slots: Semaphore | None = None,
+) -> Address:
+    if cancel is not None and cancel.is_set():
+        raise DestinationError("cancelled")
     if destination.literal is not None:
         addresses = [destination.literal]
     else:
-        addresses = _resolve(destination.host, destination.port, deadline)
+        addresses = _resolve(destination.host, destination.port, deadline, cancel, slots)
     if monotonic() >= deadline:
         raise DestinationError("timeout")
     if not addresses:

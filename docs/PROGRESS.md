@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** HTTP Acquisition, output refinements after Task 3 approval.
+**Active work module:** HTTP Acquisition, Task 4 awaiting review.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -16,12 +16,12 @@
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 through 3 at `e3ca380`, `d201f1f`, and `64fb159`, and authorized output refinements.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 through 3 at `e3ca380`, `d201f1f`, and `64fb159`, approved the output refinements at `ce6d3ee`, and authorized Task 4.
 
 ## Next steps
 
-1. Review the output refinements.
-2. Obtain separate authorization before beginning Task 4.
+1. Review Task 4.
+2. Obtain explicit approval before closing HTTP Acquisition or starting any later module.
 
 ## Mandatory template for new entries
 
@@ -46,6 +46,20 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition Task 4 delivered for review
+
+The owner approved the output refinements at `ce6d3ee` and authorized Task 4. Task 4 is `awaiting_review`. HTTP Acquisition remains `in_progress`. Added `src/soral/batch.py` and `tests/test_batch.py`, extended the CLI, and threaded cooperative cancellation through the existing acquisition, resolver and transport. Updated current decisions, status and usage documentation.
+
+A bounded thread pool reuses individual acquisition. It preserves duplicates, reads positionals and line-based input, emits completion order through a single writer, and preserves per-target policy and limits. Batch JSON uses an array. JSONL flushes before stdin reaches EOF. Tests confirmed one notice, no connections to forbidden destinations, no cross-target header or budget leakage, aggregate exit codes, and Ctrl+C exit 130 with a complete result and an active partial prefix preserved. Resolver calls may outlive the caller until the system resolver returns. Their outstanding number is bounded separately, and their late results cannot connect.
+
+All 44 tests passed on the existing Fedora PycURL/libcurl environment, including the isolated production batch cases and the individual regressions. The feasibility experiments were outside this run:
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1; /tmp/soral-check.LdhhoeoS/env/bin/python -W always::ResourceWarning -m unittest discover -s tests -v'
+```
+
+Batch cancellation is cooperative. libcurl's idle progress callback can delay teardown. Output already written remains available and a JSON array is closed on ordinary Ctrl+C. Streaming input errors can be discovered after earlier acquisitions begin. The next permitted action is Task 4 review.
 
 ### Acquisition output refinements
 
