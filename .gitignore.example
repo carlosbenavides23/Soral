@@ -1,3 +1,3 @@
-# Copiar estas líneas al .gitignore del repositorio Soral
+# Copy these lines to the Soral repository .gitignore
 /internal-docs/
 /AGENTS.md

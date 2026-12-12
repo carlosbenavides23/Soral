@@ -1,109 +1,109 @@
-# Soral — Registro de decisiones (ADR ligero)
+# Soral — Decision log (lightweight ADR)
 
-**Estado:** decisiones de diseño preliminares sujetas a aprobación antes de implementar.  
-**Formato:** `ID`, fecha, estado, decisión, motivo, consecuencias y alternativas.
+**Status:** preliminary design decisions subject to approval before implementation.
+**Format:** `ID`, date, status, decision, rationale, consequences, and alternatives.
 
-## D-001 — Nombre del producto
+## D-001 — Product name
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** utilizar **Soral** como nombre público y `soral` como ejecutable. `hreq` es solo nombre histórico de trabajo.
-- **Motivo:** mejor ergonomía y preferencia de nombre.
-- **Consecuencia:** CLI, paquete y documentos usan Soral. Disponibilidad definitiva de nombre de distribución en PyPI no garantizada hasta publicarlo.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** use **Soral** as the public name and `soral` as the executable. `hreq` is only a historical working name.
+- **Rationale:** better ergonomics and name preference.
+- **Consequence:** CLI, package, and documents use Soral. Final availability of the distribution name on PyPI is not guaranteed until publication.
 
-## D-002 — Separación adquisición / análisis
+## D-002 — Separation of acquisition / analysis
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** `0.1.0` recopila e inventaría respuestas HTTP; análisis e inferencias se posponen a `0.2.0`.
-- **Motivo:** conocer antes la cobertura empírica y evitar clasificaciones no justificadas.
-- **Consecuencia:** conservar procedencia, cobertura y estados de evidencia desde el inicio.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** `0.1.0` collects and inventories HTTP responses; analysis and inferences are deferred to `0.2.0`.
+- **Rationale:** learn empirical coverage first and avoid unsupported classifications.
+- **Consequence:** preserve provenance, coverage, and evidence states from the start.
 
-## D-003 — CLI tradicional, sin Rich ni TUI
+## D-003 — Traditional CLI, no Rich or TUI
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** texto plano legible por defecto y JSON/JSONL para automatización; `stdout` datos y `stderr` diagnóstico.
-- **Motivo:** compatibilidad con pipelines, bajo costo de mantenimiento y simplicidad.
-- **Alternativas descartadas:** Rich como dependencia y UI interactiva.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** readable plain text by default and JSON/JSONL for automation; `stdout` for data and `stderr` for diagnostics.
+- **Rationale:** pipeline compatibility, low maintenance cost, and simplicity.
+- **Alternatives rejected:** Rich as a dependency and interactive UI.
 
-## D-004 — Motor de red maduro
+## D-004 — Mature network engine
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed in principle
-- **Decisión:** PycURL/libcurl detrás de un adaptador, sin codificar directamente lógica de negocio contra sus callbacks.
-- **Motivo:** reutilizar implementación HTTP/TLS madura.
-- **Riesgo abierto:** validar control robusto de conexiones a IPs efectivas, compatibilidad por entorno y manejo de redirecciones.
-- **Consecuencia:** si la seguridad no puede demostrarse en E2, reconsiderar el adaptador en una decisión aparte.
+- **Date:** 2026-11-10
+- **Status:** agreed in principle
+- **Decision:** PycURL/libcurl behind an adapter, without coding business logic directly against its callbacks.
+- **Rationale:** reuse a mature HTTP/TLS implementation.
+- **Open risk:** validate robust control of connections to effective IPs, compatibility by environment, and redirect handling.
+- **Consequence:** if security cannot be demonstrated in E2, reconsider the adapter in a separate decision.
 
-## D-005 — Advertencia sobre solicitudes activas
+## D-005 — Active request warning
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** aviso breve al iniciar comandos con red; una vez por proceso, en `stderr`, desactivable de forma persistente y temporal. Sin avisos en operaciones offline.
-- **Motivo:** evitar confundir adquisición HTTP con investigación pasiva sin obstaculizar flujos de trabajo.
-- **Consecuencia:** desactivar aviso nunca desactiva límites de seguridad.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** brief warning when starting network commands; once per process, on `stderr`, disableable persistently and temporarily. No warnings in offline operations.
+- **Rationale:** avoid confusing HTTP acquisition with passive investigation without obstructing workflows.
+- **Consequence:** disabling the warning never disables security limits.
 
-## D-006 — Etapas y auditoría
+## D-006 — Stages and audit
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** una etapa por autorización, criterios de aceptación previos, pruebas y auditoría, pausa obligatoria antes de la siguiente.
-- **Motivo:** diffs auditables, detectar fallos temprano, evitar desarrollo de todo el roadmap en un único paso.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** one stage per authorization, prior acceptance criteria, tests and audit, mandatory pause before the next stage.
+- **Rationale:** auditable diffs, early failure detection, and avoiding development of the entire roadmap in a single step.
 
-## D-007 — Estado persistente fuera del contexto de IA
+## D-007 — Persistent state outside AI context
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** `PROGRESS.md` registra cambios, commits, pruebas, bloqueos y siguiente acción; Git/código/tests son verificaciones independientes.
-- **Motivo:** poder cambiar de sesión/agente sin perder decisiones y avances.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** `PROGRESS.md` records changes, commits, tests, blockers, and next action; Git/code/tests are independent checks.
+- **Rationale:** allow changing sessions/agents without losing decisions and progress.
 
-## D-008 — Documentación privada ignorada por Git
+## D-008 — Private documentation ignored by Git
 
-- **Fecha:** 2026-11-10
-- **Estado:** agreed
-- **Decisión:** documentos operativos en `internal-docs/`, ignorados por Git, con `AGENTS.md` raíz también ignorado que obligue a leerlos.
-- **Motivo:** decidir después qué documentación se publica.
-- **Riesgos:** la carpeta no viaja con clones ni existe en CI; `gitignore` no protege secretos, no cifra ni respalda; debe tener un respaldo privado separado. Nada sensible debe ir a Git, logs o salida de agentes.
+- **Date:** 2026-11-10
+- **Status:** agreed
+- **Decision:** operational documents in `internal-docs/`, ignored by Git, with a root `AGENTS.md` also ignored that requires reading them.
+- **Rationale:** decide later which documentation to publish.
+- **Risks:** the folder is not included in clones or CI; `gitignore` does not protect secrets, encrypt, or back up; it requires a separate private backup. Nothing sensitive should go into Git, logs, or agent output.
 
-## D-009 — Defaults operativos
+## D-009 — Operational defaults
 
-- **Fecha:** 2026-11-10
-- **Estado:** proposed; verify in E2
-- **Decisión provisional:** HTTP(S), GET predeterminado, redirecciones no seguidas, TLS verificado, 10 s por solicitud, sin reintentos automáticos, 5 concurrentes en lotes, recursos secundarios solo con opt-in.
-- **Motivo:** seguridad y comportamiento predecible.
-- **Pendiente:** validar límites finales y su semántica mediante pruebas.
+- **Date:** 2026-11-10
+- **Status:** proposed; verify in E2
+- **Provisional decision:** HTTP(S), GET by default, redirects not followed, verified TLS, 10 s per request, no automatic retries, 5 concurrent in batches, secondary resources only with opt-in.
+- **Rationale:** security and predictable behavior.
+- **Pending:** validate final limits and their semantics through tests.
 
-## D-010 — Dependencias mínimas
+## D-010 — Minimal dependencies
 
-- **Fecha:** 2026-11-10
-- **Estado:** proposed; verify in E1/E3
-- **Decisión provisional:** Python 3.11+, `argparse`/`tomllib`/`html.parser` de stdlib y PycURL para transporte.
-- **Motivo:** no añadir bibliotecas cuando la stdlib alcanza para el alcance actual.
-- **Alternativa:** evaluar parser HTML adicional si los fixtures exhiben limitaciones importantes.
+- **Date:** 2026-11-10
+- **Status:** proposed; verify in E1/E3
+- **Provisional decision:** Python 3.11+, stdlib `argparse`/`tomllib`/`html.parser` and PycURL for transport.
+- **Rationale:** avoid adding libraries when the stdlib suffices for the current scope.
+- **Alternative:** evaluate an additional HTML parser if fixtures show significant limitations.
 
-## Próximas decisiones
+## Upcoming decisions
 
-- Definir códigos de salida y JSON schema v1.
-- Definir semántica exacta de `--save`, `--output` y archivos parciales.
-- Definir qué condiciones habilitan acceso a destinos locales de laboratorio.
-- Confirmar versión mínima de PycURL/libcurl y plataformas probadas.
+- Define exit codes and JSON schema v1.
+- Define exact semantics of `--save`, `--output`, and partial files.
+- Define conditions that allow access to local laboratory targets.
+- Confirm minimum PycURL/libcurl version and tested platforms.
 
-## Plantilla para nuevas decisiones
+## Template for new decisions
 
 ```markdown
-## D-NNN — Título
-- **Fecha:** YYYY-MM-DD
-- **Estado:** proposed | agreed | rejected | superseded
-- **Contexto:**
-- **Decisión:**
-- **Alternativas:**
-- **Riesgos / consecuencias:**
-- **Aprobación / referencia:**
+## D-NNN — Title
+- **Date:** YYYY-MM-DD
+- **Status:** proposed | agreed | rejected | superseded
+- **Context:**
+- **Decision:**
+- **Alternatives:**
+- **Risks / consequences:**
+- **Approval / reference:**
 ```
 
-## D-011 — Contrato inicial E1
-- **Fecha:** 2026-11-10
-- **Estado:** proposed; pendiente de auditoría del usuario.
-- **Decisión:** versión de esquema `1`; resultado inicial por objetivo con `target`, `error` tipado opcional (`code`, `message`) y `schema_version`. Códigos de proceso 0 éxito, 1 fallo general reservado, 2 uso/configuración y 3 éxito parcial reservado. La configuración admite `warning` booleano; JSONL emite un objeto por línea.
-- **Consecuencias:** aún no existen resultados de red; ampliar o cambiar el contrato requiere revisión y control de versiones. La configuración debe guardarse en un directorio confiable; escrituras simultáneas pueden perder cambios.
+## D-011 — Initial E1 contract
+- **Date:** 2026-11-10
+- **Status:** proposed; pending user audit.
+- **Decision:** schema version `1`; initial per-target result with `target`, optional typed `error` (`code`, `message`), and `schema_version`. Process codes 0 success, 1 reserved general failure, 2 usage/configuration, and 3 reserved partial success. Configuration supports boolean `warning`; JSONL emits one object per line.
+- **Consequences:** network results do not yet exist; extending or changing the contract requires review and version control. Configuration must be stored in a trusted directory; concurrent writes may lose changes.

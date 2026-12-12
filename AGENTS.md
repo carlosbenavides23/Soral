@@ -1,71 +1,70 @@
-﻿# Soral â€” Instrucciones internas para agentes
+# Soral — Internal agent instructions
 
-Este documento es privado y operativo. Se aplica cuando el usuario lo autorice y el agente lo haya leÃ­do explÃ­citamente desde la raÃ­z del repositorio (ver `../AGENTS.md`).
+This document is private and operational. It applies when authorized by the user and explicitly read by the agent from the repository root (see `../AGENTS.md`).
 
-## Antes de cualquier trabajo
+## Before any work
 
-1. Leer `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/PROGRESS.md` y `docs/DECISIONS.md`.
-2. Inspeccionar el estado real de Git, archivos y tests; **no** dar por cierta una afirmaciÃ³n del progreso sin comprobarla.
-3. Identificar la Ãºltima etapa `approved` y la etapa **expresamente autorizada** en el pedido actual.
-4. Si el usuario pide solo planificar, auditar, documentar o explicar, **no implementar cÃ³digo**.
-5. Antes de editar, describir brevemente alcance, riesgos y validaciÃ³n prevista.
+1. Read `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md`.
+2. Inspect the actual Git status, files, and tests; **do not** assume a progress claim is true without checking it.
+3. Identify the latest `approved` stage and the stage **expressly authorized** in the current request.
+4. If the user asks only for planning, auditing, documentation, or explanation, **do not implement code**.
+5. Before editing, briefly describe the scope, risks, and planned validation.
 
-## AutorizaciÃ³n y lÃ­mites
+## Authorization and limits
 
-- Implementar **una etapa del roadmap por solicitud** y exclusivamente lo requerido. Una instrucciÃ³n para E2 nunca autoriza E3.
-- No pasar de `awaiting_review` a `approved`; esa transiciÃ³n corresponde al usuario.
-- No mezclar auditorÃ­a y correcciones no solicitadas: en modo auditorÃ­a, reportar hallazgos y propuestas, no modificar cÃ³digo salvo autorizaciÃ³n explÃ­cita.
-- No instalar dependencias nuevas, publicar paquetes, desplegar, crear releases, forzar push ni modificar ramas protegidas sin autorizaciÃ³n.
-- No ejecutar solicitudes a dominios externos de terceros durante pruebas; utilizar servidor local y fixtures.
-- No aÃ±adir ejecuciÃ³n de JavaScript, navegador/headless, interacciÃ³n con formularios ni evasiÃ³n de defensas en v0.1.0.
-- Una propuesta de cambio arquitectÃ³nico se documenta en `DECISIONS.md` como `proposed`; no se trata como aprobada.
+- Implement **one roadmap stage per request**, limited to what is required. An instruction for E2 never authorizes E3.
+- Do not change `awaiting_review` to `approved`; that transition belongs to the user.
+- Do not mix audits with unsolicited fixes: in audit mode, report findings and proposals; do not modify code without explicit authorization.
+- Do not install new dependencies, publish packages, deploy, create releases, force push, or modify protected branches without authorization.
+- Do not make requests to third-party external domains during tests; use a local server and fixtures.
+- Do not add JavaScript execution, a browser/headless browser, form interaction, or defense evasion in v0.1.0.
+- Document a proposed architectural change in `DECISIONS.md` as `proposed`; do not treat it as approved.
 
-## Seguridad (prioridad alta)
+## Security (high priority)
 
-- Soral **envÃ­a solicitudes HTTP reales**. La advertencia al ejecutar debe ser breve, desactivable, visible solo en comandos activos y enviada a stderr.
-- Mantener protocolos HTTP(S), TLS verificado y restricciones explÃ­citas para hosts/IP/redirecciones. No habilitar el acceso a IPs especiales por accidente.
-- Nunca confiar solo en DNS antes de conectar; verificar que se controle el destino de conexiÃ³n efectivo para prevenir rebinding y saltos a IPs internas. Si la biblioteca no permite garantizarlo, reportar bloqueo.
-- Aplicar lÃ­mites durante el streaming de datos, no solo a `Content-Length`.
-- No imprimir valores sensibles de cookies, tokens o credenciales en informes ordinarios; escapar contenido no confiable antes de mostrarlo.
-- Evitar path traversal, sobrescritura accidental y problemas con symlinks al guardar evidencia.
-- No ocultar fallos ni afirmar que un 403 implica que un sitio fue eliminado.
+- Soral **sends real HTTP requests**. The runtime warning must be brief, disableable, visible only for active commands, and sent to stderr.
+- Maintain HTTP(S) protocols, verified TLS, and explicit host/IP/redirect restrictions. Do not accidentally allow access to special IP addresses.
+- Never rely on DNS alone before connecting; ensure the effective connection destination is controlled to prevent rebinding and redirects to internal IPs. If the library cannot guarantee this, report a blocker.
+- Enforce limits while streaming data, not only against `Content-Length`.
+- Do not print sensitive cookie, token, or credential values in ordinary reports; escape untrusted content before displaying it.
+- Prevent path traversal, accidental overwrites, and symlink problems when saving evidence.
+- Do not conceal failures or claim that a 403 means a site was removed.
 
-## EstÃ¡ndares de implementaciÃ³n
+## Implementation standards
 
-- Python 3.11+; CLI `argparse` (stdlib); `PycURL`/libcurl como transporte. No Rich ni TUI.
-- Separar transporte, polÃ­tica de red, extracciÃ³n estÃ¡tica, evidencia y presentaciÃ³n.
-- Preferir soluciones pequeÃ±as y claras, con errores explÃ­citos y tipado donde mejore comprensiÃ³n.
-- `stdout` es para datos, `stderr` para diagnÃ³sticos; JSON/JSONL siempre parseables; no ANSI si stdout no es TTY.
-- No cambiar formatos/contratos pÃºblicos en silencio; versionar esquema y registrar decisiÃ³n.
-- Commits pequeÃ±os/coherentes dentro de la etapa, sin introducir refactors no relacionados.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl for transport. No Rich or TUI.
+- Separate transport, network policy, static extraction, evidence, and presentation.
+- Prefer small, clear solutions with explicit errors and typing where it improves understanding.
+- `stdout` is for data, `stderr` for diagnostics; JSON/JSONL must always be parseable; no ANSI if stdout is not a TTY.
+- Do not silently change public formats/contracts; version the schema and record the decision.
+- Keep commits small and coherent within the stage, without unrelated refactors.
+- English is the official language for project documentation and agent instructions.
 
-## Pruebas, verificaciÃ³n y auditorÃ­a
+## Tests, verification, and auditing
 
-- Cada capacidad requiere pruebas exitosas y pruebas adversas o de error.
-- Para el motor HTTP: validar tambiÃ©n DNS/redirecciones/protocolos, lÃ­mites de tamaÃ±o, timeouts, TLS y respuestas parciales.
-- Reportar comandos exactos ejecutados, resultado real y limitaciones. No inventar pruebas ni resultados.
-- Una auditorÃ­a debe enumerar hallazgos por gravedad, ubicaciÃ³n, escenario de reproducciÃ³n, impacto y recomendaciÃ³n; tambiÃ©n declarar cobertura no comprobada.
-- Antes de solicitar aprobaciÃ³n, detenerse, revisar diff y actualizar documentaciÃ³n.
+- Every capability requires successful tests and adversarial or error tests.
+- For the HTTP engine, also validate DNS/redirects/protocols, size limits, timeouts, TLS, and partial responses.
+- Report exact commands run, actual results, and limitations. Do not invent tests or results.
+- An audit must list findings by severity, location, reproduction scenario, impact, and recommendation; also state unverified coverage.
+- Before requesting approval, stop, review the diff, and update documentation.
 
-## Estado persistente obligatorio
+## Required persistent state
 
-Actualizar `docs/PROGRESS.md` al terminar cada sesiÃ³n con cambios o al bloquearse, incluyendo:
+Update `docs/PROGRESS.md` at the end of each session with changes or when blocked, including:
 
-- Etapa y estado (`in_progress`, `awaiting_review`, etc.), **sin autoaprobaciÃ³n**.
-- Resumen concreto de cambios, rutas de archivos y Ãºltimo commit/HEAD observado.
-- Pruebas realizadas, comandos y resultado; pruebas pendientes.
-- Hallazgos de seguridad y limitaciones no resueltas.
-- PrÃ³ximo paso permitido **dentro de la etapa autorizada** o peticiÃ³n de revisiÃ³n.
-- Un apunte pedagÃ³gico breve: conceptos tÃ©cnicos nuevos y cÃ³mo verificarlos.
+- Stage and status (`in_progress`, `awaiting_review`, etc.), **without self-approval**.
+- A concrete summary of changes, file paths, and the last observed commit/HEAD.
+- Tests run, commands and results; pending tests.
+- Security findings and unresolved limitations.
+- The next permitted step **within the authorized stage** or a review request.
+- A brief educational note: new technical concepts and how to verify them.
 
-Actualizar `DECISIONS.md` si surge una decisiÃ³n nueva y `ROADMAP.md` Ãºnicamente para reflejar estados autorizados (sin alterar hitos o requisitos por conveniencia).
+Update `DECISIONS.md` if a new decision arises and `ROADMAP.md` only to reflect authorized statuses (without changing milestones or requirements for convenience).
 
-## Al finalizar una etapa
+## At the end of a stage
 
-Resumir: entrega, pruebas ejecutadas, riesgos pendientes, archivos modificados, estado `awaiting_review` y solicitud de auditorÃ­a. **Detenerse.** No comenzar ni preparar cÃ³digo para la etapa siguiente.
+Summarize the deliverable, tests run, outstanding risks, modified files, `awaiting_review` status, and request for an audit. **Stop.** Do not start or prepare code for the next stage.
 
-## RecuperaciÃ³n de contexto
+## Context recovery
 
-En una sesiÃ³n nueva, volver a leer los cuatro documentos y comparar con el repositorio. Si falta documentaciÃ³n privada, seÃ±alarlo; **no reconstruir supuestas decisiones basÃ¡ndose solo en memoria del modelo**. Si una etapa tiene estado dudoso, pedir que el usuario confirme la autorizaciÃ³n antes de editar cÃ³digo.
-
-
+In a new session, reread the four documents and compare them with the repository. If private documentation is missing, point it out; **do not reconstruct supposed decisions based only on model memory**. If a stage's status is uncertain, ask the user to confirm authorization before editing code.

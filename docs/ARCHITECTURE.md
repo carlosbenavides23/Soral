@@ -1,27 +1,27 @@
 # Soral — Architecture
 
-**Estado:** propuesta inicial para revisión; no autoriza implementación.  
-**Versión objetivo:** `0.1.0`  
-**Última revisión:** 2026-11-10  
-**Alcance:** CLI de adquisición HTTP e inventario estático de recursos web.
+**Status:** initial proposal for review; does not authorize implementation.
+**Target version:** `0.1.0`
+**Last reviewed:** 2026-11-10
+**Scope:** HTTP acquisition and static web resource inventory CLI.
 
-## 1. Propósito y límites
+## 1. Purpose and limits
 
-Soral es una herramienta CLI de reconocimiento **activo** HTTP/HTTPS. Hace solicitudes reales a los destinos, recibe respuestas y construye un inventario reproducible de los componentes encontrados. La versión 0.1.0 **no clasifica phishing**, no analiza intenciones del código, no ejecuta JavaScript, no renderiza un DOM dinámico y no imita un navegador.
+Soral is a CLI tool for **active** HTTP/HTTPS reconnaissance. It makes real requests to targets, receives responses, and builds a reproducible inventory of the components found. Version 0.1.0 **does not classify phishing**, analyze code intent, execute JavaScript, render a dynamic DOM, or imitate a browser.
 
-El objetivo principal es que la misma adquisición sirva para una futura `0.2.0` de análisis estático y correlación **sin repetir las solicitudes cuando hay evidencia guardada**.
+The primary goal is for the same acquisition to support a future `0.2.0` for static analysis and correlation **without repeating requests when saved evidence exists**.
 
-### Invariantes
+### Invariants
 
-1. **La adquisición es explícita:** ninguna URL hallada en un HTML se solicita automáticamente, excepto al activar una opción de recuperación acotada.
-2. **La evidencia no equivale a ejecución:** `referenced`, `fetched`, `saved` y `observed_in_response` son estados diferentes.
-3. **Los resultados son datos:** `stdout` contiene resultados; `stderr` contiene advertencias, progreso y diagnóstico.
-4. **No hay TUI:** texto plano, JSON y JSONL; no usar Rich, menús interactivos ni barras que reescriban la terminal.
-5. **Los límites de seguridad se imponen en código**, no son solo advertencias.
-6. **No hay conexión externa en las pruebas automáticas:** usar servidores locales y fixtures sintéticos.
-7. **Una etapa autorizada por vez**: los hitos y sus revisiones están en `ROADMAP.md`.
+1. **Acquisition is explicit:** no URL found in HTML is automatically requested except when a bounded retrieval option is enabled.
+2. **Evidence does not imply execution:** `referenced`, `fetched`, `saved`, and `observed_in_response` are distinct states.
+3. **Results are data:** `stdout` contains results; `stderr` contains warnings, progress, and diagnostics.
+4. **No TUI:** plain text, JSON, and JSONL; do not use Rich, interactive menus, or bars that rewrite the terminal.
+5. **Security limits are enforced in code**, not just warnings.
+6. **No external connection in automated tests:** use local servers and synthetic fixtures.
+7. **One authorized stage at a time**: milestones and reviews are in `ROADMAP.md`.
 
-## 2. Arquitectura por capas
+## 2. Layered architecture
 
 ```text
 CLI / Argument parsing (stdlib argparse)
@@ -31,88 +31,88 @@ CLI / Argument parsing (stdlib argparse)
          ├── URL & network policy
          ├── HTTP transport adapter (PycURL -> libcurl)
          ├── Response classification
-         ├── Static HTML inventory (stdlib HTMLParser, inicialmente)
+         ├── Static HTML inventory (stdlib HTMLParser, initially)
          └── Evidence persistence (JSON + bytes + SHA-256)
 ```
 
-Separar el cliente HTTP de los casos de uso para que la lógica de negocio **no dependa** de constantes/callbacks PycURL. Un DTO `HttpResponse`/`TransferResult` contendrá URL solicitada y final, historial de redirecciones si corresponde, estado HTTP, encabezados multivalor, tipo de contenido observado, datos limitados, métricas, IP remota cuando se obtenga, error tipado y banderas de truncamiento. Las solicitudes que fallen también producen un resultado estructurado.
+Separate the HTTP client from use cases so business logic **does not depend** on PycURL constants/callbacks. An `HttpResponse`/`TransferResult` DTO will contain requested and final URLs, redirect history if applicable, HTTP status, multivalue headers, observed content type, bounded data, metrics, remote IP when obtained, typed error, and truncation flags. Failed requests also produce a structured result.
 
-### Dependencias
+### Dependencies
 
-- **Python 3.11+**: tipado, CLI con `argparse`, config TOML con `tomllib`, JSON/CSV, hashing y pruebas con `unittest` (o `pytest` solo como dependencia de desarrollo si se justifica).
-- **PycURL + libcurl**: transporte HTTP, seguridad TLS, medidas de transferencia, modo Multi para lotes.
-- **Análisis HTML inicial**: `html.parser` de la biblioteca estándar. Si un corpus demuestra limitaciones que afecten resultados, proponer por separado otra biblioteca; no incorporarla por anticipación.
+- **Python 3.11+**: typing, CLI with `argparse`, TOML config with `tomllib`, JSON/CSV, hashing, and tests with `unittest` (or `pytest` only as a development dependency if justified).
+- **PycURL + libcurl**: HTTP transport, TLS security, transfer measurements, Multi mode for batches.
+- **Initial HTML parsing**: standard library `html.parser`. If a corpus demonstrates limitations that affect results, separately propose another library; do not add it in advance.
 
-El soporte de HTTP/2, HTTP/3, DoH y ciertas funciones TLS depende de la compilación real de libcurl. La CLI debe exponer sus versiones/capacidades mediante `soral version` (y registrarlas en evidencias), sin dar por sentadas funciones ausentes.
+Support for HTTP/2, HTTP/3, DoH, and certain TLS features depends on the actual libcurl build. The CLI must expose its versions/capabilities through `soral version` (and record them in evidence), without assuming absent features exist.
 
-## 3. Contrato HTTP v0.1.0
+## 3. HTTP contract v0.1.0
 
-| Aspecto | Contrato inicial |
+| Aspect | Initial contract |
 | --- | --- |
-| Protocolos aceptados | `http` y `https` únicamente; verificar protocolo inicial y en cada redirección |
-| Método de `scan`/`fetch` | `GET` |
-| Método de `headers` | `HEAD` con señalización de que algunos servidores lo tratan distinto de `GET` |
-| Método de `check` | `GET` con cuerpo acotado para distinguir contenido disponible; modo `HEAD` explícito |
-| Redirecciones | Deshabilitadas por defecto; opción `--follow` con máximo finito y validación de cada salto |
-| TLS | Verificación de certificado y hostname siempre activada por defecto; no agregar `--insecure` en v0.1.0 |
-| Timeout | 10 s total por solicitud, con timeout de conexión separado y menor |
-| Reintentos | Ninguno automáticamente en v0.1.0 |
-| Concurrencia | 5 tareas simultáneas por defecto para lotes; límite superior configurado y documentado |
-| User-Agent | Identidad honesta y configurable de Soral; no suplantar navegadores por defecto |
-| Recursos secundarios | Solo inventariar referencias; `--fetch-resources` habilita recuperación explícita limitada |
-| Cookies | Registrar metadatos `Set-Cookie` con redacción por defecto; no reutilizar sesión entre objetivos por defecto |
-| Proxy | Posponer hasta definir semántica segura del proxy y DNS; no prometer protección SSRF tras proxy |
-| Almacenamiento | `--save` crea artefactos; salida estructurada a stdout no requiere persistir cuerpos |
+| Accepted protocols | `http` and `https` only; verify the initial protocol and each redirect |
+| `scan`/`fetch` method | `GET` |
+| `headers` method | `HEAD` with an indication that some servers treat it differently from `GET` |
+| `check` method | `GET` with a bounded body to distinguish available content; explicit `HEAD` mode |
+| Redirects | Disabled by default; `--follow` option with a finite maximum and validation of each hop |
+| TLS | Certificate and hostname verification always enabled by default; do not add `--insecure` in v0.1.0 |
+| Timeout | 10 s total per request, with a separate, shorter connection timeout |
+| Retries | None automatically in v0.1.0 |
+| Concurrency | 5 concurrent tasks by default for batches; configured and documented upper limit |
+| User-Agent | Honest, configurable Soral identity; do not impersonate browsers by default |
+| Secondary resources | Inventory references only; `--fetch-resources` enables explicit bounded retrieval |
+| Cookies | Record `Set-Cookie` metadata with redaction by default; do not reuse sessions between targets by default |
+| Proxy | Defer until safe proxy and DNS semantics are defined; do not promise SSRF protection behind a proxy |
+| Storage | `--save` creates artifacts; structured stdout output does not require persisting bodies |
 
-**Límites propuestos para revisar en la implementación**, no constantes irrevocables: HTML principal 2 MiB, recurso secundario 5 MiB, 20 recursos por objetivo, 2 redirecciones solo con `--follow`, tamaño agregado 25 MiB por objetivo. Aplicar límites durante la transferencia mediante callbacks/contador de bytes, incluso si no hay `Content-Length`; truncar explícitamente y reportar `truncated=true`. Controlar también timeouts y volumen total por lote; no persistir cuerpos parciales como completos.
+**Proposed limits to review during implementation**, not irrevocable constants: main HTML 2 MiB, secondary resource 5 MiB, 20 resources per target, 2 redirects only with `--follow`, aggregate size 25 MiB per target. Enforce limits during transfer through callbacks/byte counters even without `Content-Length`; explicitly truncate and report `truncated=true`. Also control timeouts and total batch volume; do not persist partial bodies as complete.
 
-### DNS, redirecciones y SSRF
+### DNS, redirects, and SSRF
 
-- Rechazar esquemas distintos a HTTP(S), credenciales embebidas en URL y direcciones ambiguas no soportadas.
-- Bloquear por defecto loopback, enlaces locales, rangos privados, multicast, no especificados y rangos especiales según política explícita IPv4/IPv6. El modo de laboratorio para objetivos locales, si se añade, requerirá una opción clara y **no** abrirá automáticamente todos los destinos prohibidos.
-- La verificación del hostname antes del request por sí sola es insuficiente por DNS rebinding y cambios de resolución. El adaptador debe controlar/validar la IP **efectiva elegida para conectar**, incluyendo cada salto de redirección y familia IPv4/IPv6. Si no puede garantizarlo de manera segura, bloquear esa ruta o posponer la funcionalidad. Probarlo explícitamente.
-- Deshabilitar redirecciones automáticas de libcurl cuando impidan validar cada salto; alternativamente, ejecutar saltos manualmente con validación intermedia.
-- Evitar que proxies omitan la política de destinos en la primera versión.
-- Definir y probar si una URL contiene credenciales, fragmentos, Unicode en hostname, puertos raros o IPv6 entre corchetes.
-- No usar automáticamente robots/sitemap ni sondear rutas no mencionadas; accesos adicionales requieren bandera explícita.
+- Reject schemes other than HTTP(S), credentials embedded in URLs, and unsupported ambiguous addresses.
+- Block loopback, link-local, private ranges, multicast, unspecified, and special ranges by default according to an explicit IPv4/IPv6 policy. Laboratory mode for local targets, if added, will require a clear option and will **not** automatically open all forbidden destinations.
+- Hostname verification before the request alone is insufficient because of DNS rebinding and resolution changes. The adapter must control/validate the **effective IP selected for connection**, including each redirect hop and IPv4/IPv6 family. If it cannot guarantee this safely, block that path or defer the feature. Test it explicitly.
+- Disable automatic libcurl redirects when they prevent validation of each hop; alternatively, perform hops manually with intermediate validation.
+- Prevent proxies from bypassing destination policy in the first version.
+- Define and test whether a URL contains credentials, fragments, Unicode in the hostname, unusual ports, or bracketed IPv6.
+- Do not automatically use robots/sitemap or probe unmentioned paths; additional access requires an explicit flag.
 
-### Descargas y tipos
+### Downloads and types
 
-No asumir que `Content-Type` representa fielmente los bytes. Registrar valor declarado y, de ser útil, una clasificación limitada del contenido sin tratarlo como prueba absoluta. Distinguir `timeout`, `dns_error`, `tls_error`, `connection_error`, `blocked_by_policy`, `http_response`, `size_limit`, `parse_error` y `unsupported_content`. Un HTTP 403 significa **acceso denegado en esa solicitud**, no que el dominio fue eliminado.
+Do not assume `Content-Type` faithfully represents the bytes. Record the declared value and, if useful, a limited content classification without treating it as absolute proof. Distinguish `timeout`, `dns_error`, `tls_error`, `connection_error`, `blocked_by_policy`, `http_response`, `size_limit`, `parse_error`, and `unsupported_content`. HTTP 403 means **access denied for that request**, not that the domain was removed.
 
-## 4. Contrato del inventario
+## 4. Inventory contract
 
-### Categorías v0.1.0
+### Categories v0.1.0
 
-- Documento principal: URL original/efectiva, título HTML, codificación declarada/detectada cuando sea posible, meta y encabezados relevantes.
-- JavaScript: `script src`, scripts inline (ubicación, tamaño o hash si se recuperan como bytes); atributos `type`, `async`, `defer`, `integrity` cuando existan.
-- CSS: `link rel=stylesheet`, `style` inline y URLs referenciadas por CSS si se analizan explícitamente.
-- Formularios: `method`, `action`, nombres/tipos de controles, sin enviar formularios ni registrar valores sensibles.
-- Enlaces: `a href`, referencias a `link`, canonical y otros links señalados con contexto.
-- Recursos: `img`, `source`, `video`, `audio`, `iframe`, `object`, iconos, manifests y fuentes solo si aparecen en HTML/CSS recibido.
-- Cookies: nombres y atributos de `Set-Cookie`; **no** valores de sesión en resultados comunes.
-- Seguridad/transporte: código HTTP, encabezados, ubicación de redirección, timings y TLS según capacidades disponibles.
+- Main document: original/effective URL, HTML title, declared/detected encoding when possible, relevant meta and headers.
+- JavaScript: `script src`, inline scripts (location, size, or hash if retrieved as bytes); `type`, `async`, `defer`, `integrity` attributes when present.
+- CSS: `link rel=stylesheet`, inline `style`, and URLs referenced by CSS if explicitly analyzed.
+- Forms: `method`, `action`, control names/types, without submitting forms or recording sensitive values.
+- Links: `a href`, `link` references, canonical, and other links noted with context.
+- Resources: `img`, `source`, `video`, `audio`, `iframe`, `object`, icons, manifests, and fonts only if present in received HTML/CSS.
+- Cookies: `Set-Cookie` names and attributes; **no** session values in ordinary results.
+- Security/transport: HTTP code, headers, redirect location, timings, and TLS according to available capabilities.
 
-### Modelo de estados por artefacto
+### State model per artifact
 
-| Estado | Significado | Qué NO demuestra |
+| State | Meaning | What it does NOT demonstrate |
 | --- | --- | --- |
-| `referenced` | URL/ruta mencionada en contenido recibido | Que se realizó una solicitud |
-| `fetched` | Se efectuó una solicitud y se recibió respuesta/cuerpo según registro | Que un navegador ejecutó el recurso |
-| `saved` | Bytes conservados localmente, con hash e integridad verificables | Que el recurso sea malicioso |
-| `unavailable` | Error, bloqueo, límite, falta de dato o recurso fuera de cobertura | Que el recurso no exista |
+| `referenced` | URL/path mentioned in received content | That a request was made |
+| `fetched` | A request was made and response/body received as recorded | That a browser executed the resource |
+| `saved` | Bytes preserved locally, with verifiable hash and integrity | That the resource is malicious |
+| `unavailable` | Error, block, limit, missing data, or resource outside coverage | That the resource does not exist |
 
-No inferir `executed` ni `observed_browser_request` en v0.1.0. Para scripts inline usar `observed_in_response` y registrar origen `html_inline` en lugar de una falsa descarga independiente.
+Do not infer `executed` or `observed_browser_request` in v0.1.0. For inline scripts use `observed_in_response` and record origin `html_inline` instead of a false independent download.
 
-### Campos mínimos para cada recurso
+### Minimum fields for each resource
 
-`id`, `category`, `source_artifact_id`, `source_location`, `raw_reference`, `resolved_url` (si resoluble), `origin_relation` (same-origin/cross-origin/unknown), `state`, `request_id` (si se solicitó), `declared_mime`, `observed_mime` (si procede), `size_bytes` (si recuperado), `sha256` (si bytes disponibles y completos), `saved_path` (ruta relativa solo si guardado), `error` y `truncated`.
+`id`, `category`, `source_artifact_id`, `source_location`, `raw_reference`, `resolved_url` (if resolvable), `origin_relation` (same-origin/cross-origin/unknown), `state`, `request_id` (if requested), `declared_mime`, `observed_mime` (if applicable), `size_bytes` (if retrieved), `sha256` (if bytes are available and complete), `saved_path` (relative path only if saved), `error`, and `truncated`.
 
-Evitar incluir credenciales, tokens, cookies completas o datos personales sin redacción. Escapar/normalizar caracteres de control y secuencias ANSI antes de imprimir cadenas recibidas de red.
+Avoid including credentials, tokens, complete cookies, or personal data without redaction. Escape/normalize control characters and ANSI sequences before printing strings received from the network.
 
-## 5. Salida y CLI
+## 5. Output and CLI
 
-Comandos objetivo (la etapa correspondiente determina cuándo existen):
+Target commands (the corresponding stage determines when they exist):
 
 ```text
 soral scan URL [-f FILE] [--fetch-resources] [--save] [--format text|json|jsonl]
@@ -123,20 +123,20 @@ soral config show|set KEY VALUE
 soral version
 ```
 
-`URL` y `-f FILE` deben tener reglas inequívocas de exclusión o combinación. Los ejemplos de arriba son **contrato deseado**, no comandos implementados.
+`URL` and `-f FILE` must have unambiguous exclusion or combination rules. The examples above are the **desired contract**, not implemented commands.
 
-- Texto simple y legible, sin tablas que requieran ancho de terminal fijo. Ningún renderizador externo obligatorio.
-- JSON: un único documento válido sin banner o progreso en stdout.
-- JSONL: un objeto por línea para lotes; errores por destino se representan también como objetos.
-- `--quiet` elimina mensajes de diagnóstico no críticos, **no** transforma el formato semántico.
-- Advertencia al iniciar un comando que genere tráfico, una vez, en stderr: `hreq` no debe aparecer en ningún mensaje; usar `soral`. Texto breve: `Soral makes real HTTP requests; servers may log your activity.` e instrucción para desactivarla mediante `soral config set warning false`.
-- Los comandos offline no muestran advertencia de red ni crean conexiones.
-- Códigos de salida por definir y congelar antes de finalizar la etapa 1: éxito; error de uso/config; error general; éxito parcial en lote. No usar el código HTTP (403/404) como código de salida del proceso por defecto.
-- Para pipelines, cualquier error de permiso/archivo/config debe salir por stderr; si falla una entrada en un lote, no corromper el JSON/JSONL.
+- Simple, readable text, without tables requiring fixed terminal width. No mandatory external renderer.
+- JSON: a single valid document without banner or progress on stdout.
+- JSONL: one object per line for batches; per-target errors are also represented as objects.
+- `--quiet` removes noncritical diagnostic messages, it does **not** transform the semantic format.
+- Warning when starting a command that generates traffic, once on stderr: `hreq` must not appear in any message; use `soral`. Short text: `Soral makes real HTTP requests; servers may log your activity.` and instruction to disable it using `soral config set warning false`.
+- Offline commands do not display a network warning or create connections.
+- Exit codes to define and freeze before completing stage 1: success; usage/config error; general error; partial batch success. Do not use the HTTP code (403/404) as the process exit code by default.
+- For pipelines, any permission/file/config error must go to stderr; if a batch entry fails, do not corrupt JSON/JSONL.
 
-## 6. Evidencias: esquema inicial
+## 6. Evidence: initial schema
 
-Guardado explícito dentro de un directorio de investigación controlado, por ejemplo:
+Explicit saving within a controlled investigation directory, for example:
 
 ```text
 soral-output/<run-id>/
@@ -148,27 +148,27 @@ soral-output/<run-id>/
     resources/<resource-id>.bin
 ```
 
-`run-id`/`target-id` no deben construirse de forma insegura con cadenas de URL. Usar nombres estables/saneados e identificadores independientes para impedir traversal, colisiones o sobrescritura. Escribir archivos de forma segura (preferir creación exclusiva/atómica), y no seguir symlinks inesperados en rutas de salida.
+`run-id`/`target-id` must not be constructed unsafely from URL strings. Use stable/sanitized names and independent identifiers to prevent traversal, collisions, or overwrites. Write files safely (prefer exclusive/atomic creation), and do not follow unexpected symlinks in output paths.
 
-`manifest.json` deberá contener `schema_version`, `tool_version`, `libcurl_version`, timestamp UTC, parámetros efectivos sin secretos, estado de completitud, identificadores de objetivos y errores. Registrar artefactos binarios con tamaño, SHA-256 y relación a la respuesta original. Los cuerpos truncados tendrán hash si se desea comprobar los bytes parciales, pero `complete=false`; no confundir su hash con el recurso completo.
+`manifest.json` must contain `schema_version`, `tool_version`, `libcurl_version`, UTC timestamp, effective parameters without secrets, completeness status, target identifiers, and errors. Record binary artifacts with size, SHA-256, and relationship to the original response. Truncated bodies may have a hash to check partial bytes, but `complete=false`; do not confuse their hash with the complete resource.
 
-El esquema exacto de JSON v1 se debe congelar en etapa 1/2 con fixtures de contrato; cambios incompatibles requieren nuevo `schema_version`.
+The exact JSON v1 schema must be frozen in stage 1/2 with contract fixtures; incompatible changes require a new `schema_version`.
 
-## 7. Pruebas y criterios de diseño
+## 7. Tests and design criteria
 
-- Unit tests para parser, normalización, sanitización y salidas.
-- HTTP local controlado para redirecciones, TLS de prueba cuando corresponda, `Content-Length` falso/ausente, respuestas chunked, recursos enormes, errores, cookies, codificación, múltiples encabezados y URLs malformadas.
-- Fixtures HTML estáticos realistas, incluyendo páginas vacías tipo SPA; no atribuirles elementos generados por JS.
-- Pruebas de seguridad para DNS rebinding o simulación de resolución/conexión; no aceptar seguridad de destino basada solo en una resolución previa.
-- Pruebas de integración offline para persistencia, carga y reproducción del inventario.
-- Comprobar que stdout JSON/JSONL es válido al redirigirlo, y que stderr no se mezcla.
-- Auditorías separadas del agente implementador con hallazgos categorizados por gravedad, evidencia, impacto y reproducción.
+- Unit tests for parser, normalization, sanitization, and outputs.
+- Controlled local HTTP for redirects, test TLS when appropriate, false/missing `Content-Length`, chunked responses, huge resources, errors, cookies, encoding, multiple headers, and malformed URLs.
+- Realistic static HTML fixtures, including empty SPA-like pages; do not attribute JS-generated elements to them.
+- Security tests for DNS rebinding or simulated resolution/connection; do not accept destination security based only on prior resolution.
+- Offline integration tests for persistence, loading, and inventory replay.
+- Check that redirected JSON/JSONL stdout is valid and stderr is not mixed in.
+- Audits separate from the implementing agent with findings categorized by severity, evidence, impact, and reproduction.
 
-## 8. Fuera de alcance en v0.1.0
+## 8. Out of scope for v0.1.0
 
-Detección de phishing, atribución de operadores, ejecución de JavaScript, navegador sin interfaz, screenshots, interacción con formularios, envío de credenciales, crawling profundo, bypass de WAF/CAPTCHA, pruebas ofensivas, evasión, extracción de secretos, análisis dinámico y motores de reglas de amenaza. `v0.2.0` solo se diseñará con evidencia real de los límites y artefactos de v0.1.0.
+Phishing detection, operator attribution, JavaScript execution, headless browser, screenshots, form interaction, credential submission, deep crawling, WAF/CAPTCHA bypass, offensive testing, evasion, secret extraction, dynamic analysis, and threat rule engines. `v0.2.0` will only be designed with real evidence of the limits and artifacts of v0.1.0.
 
-## 9. Referencias técnicas
+## 9. Technical references
 
 - libcurl documentation: https://curl.se/libcurl/
 - libcurl security: https://curl.se/docs/security.html
