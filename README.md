@@ -1,6 +1,6 @@
 # Soral
 
-Soral is an experimental Python CLI for individual and batch HTTP acquisition. The `fetch` command sends real HTTP requests. The `version` and `config` commands run offline and can run without a working native transport.
+Soral is an experimental Python CLI for individual and batch HTTP acquisition. The `fetch` command sends real HTTP requests. The `version`, `config` and `evidence` commands run offline and can run without a working native transport.
 
 Requires Python 3.11 or later. Install locally with `python -m pip install -e .`. Run `soral --help`, `soral --version`, `soral version --format json`, or `soral config show --format json`. `soral config set warning false` disables the real-request notice from `fetch`. Security warnings still go to stderr. `SORAL_CONFIG_HOME` overrides the configuration base directory, followed by `XDG_CONFIG_HOME`, then `~/.config`; the file is `soral/config.toml` under that base. Only the boolean `warning` is supported. Configuration is limited to 16 KiB of UTF-8 TOML. Reads and writes reject symbolic links at the file and its immediate parent directory. Updates replace the file atomically. Use a trusted configuration directory because these checks do not guard against concurrent path changes, and concurrent writers can overwrite one another.
 
@@ -14,4 +14,19 @@ For a batch, give multiple positional URLs or use `--input FILE` or `--input -`.
 
 Results arrive in completion order. Batch text starts each result with the redacted original URL and separates consecutive results with a divider. Batch JSON is an array and JSONL emits and flushes one record per result. Ctrl+C stops queued work and preserves completed results and any partial data returned by active transfers. Batch exit codes are 0 for all complete, 1 for all failed, 2 for invalid input or configuration, 3 for any partial result or mixed outcomes, and 130 for interruption. A malformed line discovered during streaming returns 2 after the already-started acquisitions report their results.
 
-The offline foundation is approved at `af26914`. The [development roadmap](docs/ROADMAP.md) records the status of HTTP Acquisition. HTTP Acquisition and all four tasks are completed and approved. The owner approved the [D-018 evidence storage design](docs/EVIDENCE-STORAGE.md). Implementation is pending and the planned storage commands are unavailable. The Linux validation used HTTP/1.1. Windows acquisition returns `transport_unavailable`. HTTP/2 and HTTP/3 are disabled, and TLS protocol and cipher fields are reported as unsupported. See the [validation record](docs/PROGRESS.md#http-acquisition-task-3-delivered-for-review) for the tested build and limitations.
+The offline foundation is approved at `af26914`. The [development roadmap](docs/ROADMAP.md) records the status of HTTP Acquisition. HTTP Acquisition and all four tasks are completed and approved. The owner approved the [D-018 evidence storage design](docs/EVIDENCE-STORAGE.md). The storage implementation is `awaiting_review`. The Linux validation used HTTP/1.1. Windows acquisition returns `transport_unavailable`. HTTP/2 and HTTP/3 are disabled, and TLS protocol and cipher fields are reported as unsupported. See the [validation record](docs/PROGRESS.md#http-acquisition-task-3-delivered-for-review) for the tested build and limitations.
+
+## Save and inspect evidence
+
+```sh
+soral fetch https://example.invalid/ --save "$HOME/soral-evidence" --format json
+soral evidence list "$HOME/soral-evidence"
+soral evidence show "$HOME/soral-evidence" EVIDENCE_ID --hop 0 --body
+soral evidence verify "$HOME/soral-evidence" --format jsonl
+```
+
+Saving is opt-in. Each completed acquisition result can have its own record and receipt, including failures, redirect exchanges and interrupted transfers. A save receipt reports the storage result separately from the acquisition outcome. Ordinary reports stay redacted. Saved metadata and bodies may contain credentials, cookies, tokens and personal information. Choose a private location outside tracked source trees. Offline body display is explicit and uses the verified retained bytes.
+
+Saving defaults to a 1 GiB invocation budget. Override it with `--max-save-bytes BYTES`. Each manifest has a 4 MiB limit. Budget exhaustion stops new batch work, allows active acquisitions to finish and reports which results could be saved. A zero budget starts no acquisitions. Acquisition transfer limits still apply independently.
+
+Evidence storage is Linux-first and uses an owned local root with mode `0700` under an existing trusted parent. Directory components must be free of symlinks. Saving requires support for exclusive publication and directory synchronization. Large verified bodies use temporary space up to the size of the requested artifact. Verification checks integrity through sizes and SHA-256. See the [storage plan](docs/EVIDENCE-STORAGE.md) for the filesystem model, output and exit semantics.

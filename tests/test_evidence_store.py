@@ -339,7 +339,9 @@ with EvidenceWriter.open(sys.argv[1]) as writer:
                 with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
                     with patch.object(EvidenceRecord, "_check_body", side_effect=change_source):
                         with record.verified_body() as stream:
-                            self.assertEqual(stream.read(), data)
+                            with self.assertRaises(ValueError):
+                                stream.read(CHUNK + 1)
+                            self.assertEqual(b"".join(iter(stream.read, b"")), data)
                         self.assertTrue(stream.closed)
                     if len(data) > CHUNK:
                         from tempfile import TemporaryFile

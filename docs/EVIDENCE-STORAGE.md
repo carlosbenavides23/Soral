@@ -1,6 +1,6 @@
 # Information and Evidence Storage — implementation plan and acceptance criteria
 
-**Decision** [D-018](DECISIONS.md#d-018--information-and-evidence-storage), approved by the owner on 2026-12-12 including amendments A–D. **Module status** `pending`. HTTP Acquisition is approved at baseline `74c0738`. This document defines future behavior. It grants no implementation authorization.
+**Decision** [D-018](DECISIONS.md#d-018--information-and-evidence-storage), approved by the owner on 2026-12-12 including amendments A–D. **Module status** `awaiting_review`. HTTP Acquisition is approved at baseline `74c0738`. The implementation began at `d0ce6e9` after explicit owner authorization.
 
 After separate explicit owner authorization, execute Tasks 1–5 in order under one `/goal`. Use the validation matrix and completion checklist for implementation and independent review. No intermediate approvals are required for routine decisions. Stop at `awaiting_review`. Only the owner can approve the module.
 
@@ -10,7 +10,7 @@ Preserve each acquired result for independent retrieval, verification and later 
 
 | Baseline integration point | Required behavior |
 | --- | --- |
-| `acquisition.py`, `fetch.py` | Keep D-017 selection and outcomes. Today a new usable response replaces the previous one. With saving enabled retain references to all returned exchanges, including unsuccessful attempts with observations, their hop indexes and per-exchange missing reasons. Keep the selected exchange index separately. |
+| `acquisition.py`, `fetch.py` | Keep D-017 selection and outcomes. The selected response follows the baseline rule that a later usable response replaces the earlier one. With saving enabled retain references to all returned exchanges, including unsuccessful attempts with observations, their hop indexes and per-exchange missing reasons. Keep the selected exchange index separately. |
 | `http_transport.py` | Supply available runtime provenance as plain Python values. Preserve parsed observations and retained bytes. Keep native objects and exceptions in the adapter. |
 | `fetch_cli.py`, `batch.py` | Carry request settings and input identity through completion. Use the main completion consumer as a single writer for the invocation. Persist before emitting, then release completed data. Keep bounded queues and allow filesystem backpressure. |
 | `acquisition_output.py`, `contracts.py` | Persist structured observations before presentation. Reuse redaction, sanitization, safe body rendering and JSON conventions for reports. Never reconstruct evidence from stdout. |
@@ -112,7 +112,7 @@ Bound manifest reads before parsing. Check the digest of the same manifest bytes
 
 ## 4. CLI, scheduling and operational results
 
-Approved future examples, for illustration only:
+The examples use illustrative URLs and IDs.
 
 ```sh
 soral fetch https://example.invalid/ --save ./evidence --format json
@@ -247,7 +247,7 @@ These are required behaviors, combinable in shared fixtures and subtests. Use ex
 | E34 | Move an independent record to another trusted root and verify it successfully. |
 | E35 | Hostile controls stay escaped. Check compact blocks with all six listing fields, run filtering, hop selection, valid JSON/JSONL and clean pipes. |
 
-Use deterministic injected errors instead of filling a disk. Use synthetic results for most tests. Run native checks only inside a fresh loopback-only namespace with a compatible existing environment. Example future commands from the repository root:
+Use deterministic injected errors instead of filling a disk. Use synthetic results for most tests. Run native checks only inside a fresh loopback-only namespace with a compatible existing environment. Validation commands from the repository root use an existing Python and compatible native transport environment.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_evidence*.py' -v
@@ -288,3 +288,12 @@ Escalate to the owner if any of the following is necessary or unresolved. Docume
 8. Completion needs unauthorized actions such as installing dependencies, external tests, publication, protected-branch changes or work in another module.
 
 Defer inventory, HTML/JS/CSS extraction, secondary retrieval, analysis and inference, detection, browser interaction, indexes, search, deduplication, compression, encryption, signatures, external timestamps, formal custody, automatic deletion, recovery or migration, archives, synchronization, calibration, additional platform certification, packaging and distribution.
+
+## 9. Implementation choices and review record
+
+- The codec in `evidence.py` produces an independent version "1" manifest. Input, completion and hop indexes start at zero. The writer hashes the same immutable acquisition bytes it writes in fixed chunks. Manifest sizing includes the 65-byte digest file.
+- The filesystem layer walks paths through no-follow directory descriptors. Linux `O_PATH` lets it inspect the inode before opening it for data. It reads regular single-link files through the checked inode in `/proc/self/fd`. Root creation requires an existing trusted parent. Private object modes are validated, including objects created under the caller's umask.
+- The writer preflights Linux `renameat2(RENAME_NOREPLACE)` and directory synchronization on the chosen filesystem. It syncs staged files and directories, publishes by exclusive rename and syncs the root before acknowledging. Failure of the last sync can leave a visible record with unconfirmed durability. Abrupt termination can leave private staging data.
+- The reader verifies bodies up to 64 KiB in memory. Larger bodies use an anonymous temporary snapshot streamed in 64 KiB chunks. Snapshot allocation is bounded by the requested artifact size and available temporary space. The consumer receives a read-only interface to the verified copy with reads limited to 64 KiB per call. Full verification reads incrementally without a snapshot.
+- Batch scheduling keeps intake stop and transfer cancellation separate. Completion order drives writes, receipts and output. A budget stop with unknown input completion reports a partial batch if some work succeeded. A late input error already detected retains exit 2.
+- Review status and actual validation are recorded in the [progress entry](PROGRESS.md#2026-12-12--d-018-delivered-for-independent-review).

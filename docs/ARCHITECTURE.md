@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. D-018 approves the storage design. Implementation remains pending.
+**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. The D-018 storage implementation is `awaiting_review`.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -141,15 +141,15 @@ On Ctrl+C, stop scheduling and use cooperative cancellation during resolution an
 
 ## 6. Information and Evidence Storage (D-018)
 
-The owner approved the [storage contract and implementation plan](EVIDENCE-STORAGE.md). Implementation awaits separate authorization. The design extends the current selected-response contract for saving only. Capture references to ordered exchanges, per-hop availability, request context and producer versions before presentation. Keep the selected exchange and D-017 outcome intact. A blocked destination has no invented response.
+D-018 is implemented and awaits independent review. Saving extends the selected-response contract with references to ordered exchanges, per-hop availability, request context and producer versions before presentation. See the [storage contract and implementation plan](EVIDENCE-STORAGE.md). Keep the selected exchange and D-017 outcome intact. A blocked destination has no invented response.
 
 Explicit `--save DIRECTORY` preserves all available acquired metadata unredacted and exact retained decoded bytes, including prefixes. Private evidence may contain credentials, cookies, tokens, personal information and other sensitive content. Emit a brief stderr privacy warning. Apply existing redaction and terminal safety to ordinary presentation and diagnostics.
 
-One writer publishes independent immutable records under generated IDs, grouped by run ID. Each contains an `http_evidence` version "1" manifest, its SHA-256 digest and any binary bodies with individual sizes and hashes. Require private, exclusive, safe publication. Keep unfinished records distinguishable. Integrity cannot establish authenticity.
+One writer publishes independent immutable records under generated IDs, grouped by run ID. Each contains an `http_evidence` version "1" manifest, its SHA-256 digest and any binary bodies with individual sizes and hashes. Private staging and Linux `renameat2(RENAME_NOREPLACE)` provide exclusive publication. File and directory synchronization precede acknowledgment. An unfinished stage is distinguishable from a published record. Integrity cannot establish authenticity.
 
 Enforce a 4 MiB manifest limit and 1 GiB invocation budget configurable through `--max-save-bytes`. On exhaustion stop scheduling, let active acquisitions finish, save only results that fit and preserve prior records. Report unsaved results and the stop reason separately from acquisition outcomes. Never emit results for unprocessed input.
 
-Offline listing uses compact redacted blocks. Showing and verifying evidence require no transport. Both body presentation and internal consumers must use the exact verified bytes through a bounded immutable buffer or protected snapshot. Never verify and independently reopen an artifact. See the plan for layout, formats, safety, errors and acceptance tests.
+Offline listing uses compact redacted blocks. Showing and verifying evidence require no transport. Both body presentation and internal consumers receive the exact verified bytes through a read-only handle to a bounded buffer or a private snapshot. See the plan for layout, formats, safety, errors and acceptance tests.
 
 ## 7. Tests and design criteria
 

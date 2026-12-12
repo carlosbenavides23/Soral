@@ -72,7 +72,9 @@ class VerifiedBody:
     def __init__(self, stream: BinaryIO):
         self._stream = stream
 
-    def read(self, size=-1):
+    def read(self, size=CHUNK):
+        if not 0 <= size <= CHUNK:
+            raise ValueError("Read size must be between zero and 64 KiB.")
         return self._stream.read(size)
 
     def seek(self, offset):

@@ -13,7 +13,7 @@ The existing offline CLI foundation is `approved` at `af26914`. The separately a
 5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
-HTTP Acquisition is completed and `approved`. The remaining five modules are `pending`. The owner approved D-018 and the [Information and Evidence Storage plan](EVIDENCE-STORAGE.md). Implementation awaits separate explicit authorization.
+HTTP Acquisition is completed and `approved`. Information and Evidence Storage is `awaiting_review` under D-018. The remaining four modules are `pending`.
 
 ## HTTP Acquisition implementation plan (D-017)
 
@@ -28,7 +28,7 @@ All four tasks are completed and approved. Task 4 approval includes the final ba
 
 ## Information and Evidence Storage implementation plan (D-018)
 
-After separate authorization, one autonomous goal covers the [five tasks, validation matrix, completion criteria and escalation rules](EVIDENCE-STORAGE.md). No intermediate approvals are required.
+The owner authorized one autonomous goal. All five tasks are complete and ready for independent audit against the [validation matrix and completion criteria](EVIDENCE-STORAGE.md).
 
 1. Define the evidence contract and integrate ordered acquisition history.
 2. Implement private, bounded filesystem storage and exclusive publication.

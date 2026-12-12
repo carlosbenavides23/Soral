@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** none.
+**Work module in review:** Information and Evidence Storage.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -10,7 +10,7 @@
 | Work module | Status |
 | --- | --- |
 | HTTP Acquisition | `approved` |
-| Information and Evidence Storage | `pending` |
+| Information and Evidence Storage | `awaiting_review` |
 | Analysis | `pending` |
 | Experimentation and Calibration | `pending` |
 | User Experience | `pending` |
@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-D-018 and the [implementation plan](EVIDENCE-STORAGE.md) are approved. Await separate explicit owner authorization for Information and Evidence Storage. No module is active.
+Independent audit of the Information and Evidence Storage implementation against D-018 is the next permitted step. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
 
 ## Mandatory template for new entries
 
@@ -45,6 +45,45 @@ D-018 and the [implementation plan](EVIDENCE-STORAGE.md) are approved. Await sep
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — D-018 delivered for independent review
+
+The owner explicitly authorized the entire Information and Evidence Storage module in one goal. All five tasks were delivered. The module advanced from `pending` through implementation and testing to `awaiting_review`. The work started at `d0ce6e9` on `feature/evidence-storage`. Local milestones were `a3862e4` for acquisition capture, codec, store and reader, and `04b2472` for CLI, batch scheduling and integration tests. This review commit adds the final verified-reader read bound and documentation.
+
+Affected paths include acquisition contracts, orchestration, transport provenance, scheduler and CLI under `src/soral/`, the `evidence*.py` modules, `tests/test_evidence_*.py` and `tests/fixtures/http-evidence-v1-*.json`. Usage, architecture and status are recorded in README, AGENTS, the implementation plan, decisions, roadmap and this log.
+
+#### Executed validation
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -p 'test_evidence*.py' -q
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -v'
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -p "test_evidence_native.py" -v'
+git diff --cached --check
+git diff --check d0ce6e9
+```
+
+Full suite **71 passed**, including 17 native tests with only loopback. After the final per-read bound, **20 offline evidence tests passed**, with native fixtures skipped in that run, and a separate isolated run passed **all five native evidence tests**. Fedora 45, Python 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. All network traffic in validation stayed on local fixtures. Git whitespace checks passed. The cumulative diff was reviewed against the baseline.
+
+#### Completion criteria
+
+| Criterion | Implementation review evidence |
+| --- | --- |
+| Fidelity | E01–E12 cover binary and decoded data, empty and missing bodies, complete, partial and failed results, retained prefixes, duplicate and trailer fields, redirect lineage, preserved settings, timing, TLS and runtime provenance. |
+| Persistence | E23–E24, E28–E31 and E34 cover opt-in saving, independent IDs and run grouping, disk privacy, relocation, fresh-process reads and offline use without PycURL. |
+| Integrity | E13–E16 verify hashes, sizes and strict schema behavior. Source mutation after verification cannot change the bytes delivered by the internal reader or CLI. |
+| Filesystem | E17–E23 cover controlled paths, unsafe roots and objects, private modes, collisions, concurrent writers, interrupted stages, injected writes and uncertain post-publication sync. |
+| Privacy | E28–E31 and E35 cover unredacted storage, independent warnings, explicit body display and redacted, control-safe output. |
+| Operations | E24–E27 and E35 cover compact listings, all formats, receipts, historical statuses, completion order, stdout and stderr, flushing, Ctrl+C and exit precedence. |
+| Limits | E21, E27 and E32 cover storage faults, manifest and budget boundaries, stalled input, stop and drain, preservation of committed records and smaller active saves after a larger result fails. |
+| Compatibility | E31 and E33 plus all pre-existing tests cover offline isolation and the approved non-saving acquisition contracts and transport protections. |
+| Validation | Stable version-1 fixtures, synthetic corruption and fault injection, loopback CLI integration and the previous HTTP suite passed as recorded above. |
+| Review | Cumulative implementation review found no unresolved critical or high-severity findings. The module is ready for independent audit and final owner approval. |
+
+A test exposed a context manager mapping malformed streaming input to a filesystem error. Restricting storage error handling to filesystem setup restored exit 2 after started work reported. The regression remains in the suite.
+
+Delegated decisions include Linux exclusive rename, descriptor-based file inspection, private snapshots for large artifacts, and 64 KiB bounded reads. The approved plan and output contracts were preserved. Local filesystem power-loss behavior, other platforms and production transport builds outside the tested environment were outside verification. Disk-full and unsafe file behavior used injected failures and local fixtures. A successfully verified record establishes consistency with its digests. It does not establish who acquired it.
+
+To check the consumption guarantee, E13 replaces the original after verification and checks the data delivered to the consumer. This catches reopening the original even when verification itself was correct. The next permitted action is independent audit. Analysis remains pending.
 
 ### 2026-12-12 — D-018 architecture approved, implementation pending
 
