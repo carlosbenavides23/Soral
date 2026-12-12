@@ -68,3 +68,4 @@ Resumir: entrega, pruebas ejecutadas, riesgos pendientes, archivos modificados, 
 
 En una sesiÃ³n nueva, volver a leer los cuatro documentos y comparar con el repositorio. Si falta documentaciÃ³n privada, seÃ±alarlo; **no reconstruir supuestas decisiones basÃ¡ndose solo en memoria del modelo**. Si una etapa tiene estado dudoso, pedir que el usuario confirme la autorizaciÃ³n antes de editar cÃ³digo.
 
+
