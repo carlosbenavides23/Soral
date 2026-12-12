@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-1. Resolve the remaining [feasibility questions](PYCURL-FEASIBILITY.md) before selecting a transport.
+1. Review the [conditional PycURL recommendation](PYCURL-FEASIBILITY.md) and remaining coverage limits before final transport selection.
 2. Define HTTP acquisition contracts.
 3. Plan implementation.
 4. Obtain explicit user authorization before starting implementation.
@@ -48,6 +48,12 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — Follow-up feasibility checks
+
+Owner-authorized preparation from `7ba9691`. The foundation remains `approved` and HTTP Acquisition remains `pending`. Updated this record and `docs/PYCURL-FEASIBILITY.md`, and added `experiments/loopback_limits.py`.
+
+Ran `unshare -Urn sh -ec 'ip link set lo up; LC_ALL=C /tmp/soral-check.LdhhoeoS/env/bin/python experiments/loopback_limits.py'`. Destination, cutoff and timeout cases passed. The initial HTTPS header comparison exposed server-side line folding. The corrected metadata case and strengthened destination check passed in separate targeted runs. The assembled script was not rerun end to end. See the report for counts and coverage limits. D-004 remains provisional pending review. No production functionality changed.
 
 ### 2026-12-12 — Preparatory PycURL investigation
 
