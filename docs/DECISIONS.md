@@ -31,7 +31,7 @@ Decisions apply according to their recorded status. Implementation requires sepa
 ## D-004 — Mature network engine
 
 - **Date:** 2026-11-10
-- **Status:** agreed in principle
+- **Status:** originally agreed in principle. D-016 records final transport approval.
 - **Decision:** PycURL/libcurl behind an adapter, without coding business logic directly against its callbacks.
 - **Rationale:** reuse a mature HTTP/TLS implementation.
 - **Open risk:** validate robust control of connections to effective IPs, compatibility by environment, and redirect handling.
@@ -199,7 +199,7 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - Timeout and size accounting across redirects, including which header blocks count toward the accumulated limit. Transfer byte representation and accounting.
 - Exact acquisition data contract and schema, handling of sensitive information, and the representation of binary or partial bodies when `--body` is combined with structured output.
 - Criteria for interactive execution, exit code precedence when a failed transfer returns partial data, and detailed batch behavior.
-- Minimum supported PycURL/libcurl capabilities and the final transport choice.
+- Minimum supported PycURL/libcurl capabilities. D-016 resolves the transport choice.
 
 ## D-015 — Offline foundation review corrections
 
@@ -208,3 +208,15 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - **Configuration:** limit reads to 16 KiB of UTF-8 TOML. Apply the same file and immediate-parent symlink checks on reads and writes. The trusted-directory assumption and atomic replacement remain in effect.
 - **Diagnostics and exit codes:** sanitize parser errors before formatting. Following D-014, return `1` for I/O failures and symlink policy rejections and `2` for invalid arguments or configuration. Code `3` is reserved for partial results.
 - **Version:** derive build metadata from `soral.__version__`, the same value reported by the CLI.
+
+## D-016 — HTTP transport selection
+
+- **Status:** approved by the project owner on 2026-12-12 following the [feasibility investigation](PYCURL-FEASIBILITY.md) at `e394880`.
+- **Decision:** use PycURL/libcurl behind the adapter described in D-004. This resolves the transport selection in D-004, D-010 and D-014.
+- **Scope:** the tested combination supports the required primitives with documented limitations. Minimum capabilities, portability and remaining validation cases stay open. HTTP Acquisition remains `pending` and requires separate authorization.
+
+## D-017 — Individual acquisition contract and implementation plan
+
+- **Status:** proposed on 2026-12-12. Awaiting owner review of the [contract](ARCHITECTURE.md#proposed-contract-and-responsibilities) and [implementation plan](ROADMAP.md#http-acquisition-implementation-plan-proposed-d-017).
+- **Decisions requested:** schema and missing-value conventions, measured byte units and chain budgets, treatment of prompt time, outcome precedence, safe metadata and body disclosure, and the terminal criteria for prompts.
+- **Still open:** address classification, guarantees for IPv6 and connection reuse, minimum supported builds, exact command layout, and batch ordering, limits, cancellation and exit semantics. D-013 and D-014 remain authoritative.

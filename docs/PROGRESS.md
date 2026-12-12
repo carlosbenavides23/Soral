@@ -16,14 +16,13 @@
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The transport choice and acquisition contracts remain open.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. D-017 remains proposed.
 
 ## Next steps
 
-1. Review the [conditional PycURL recommendation](PYCURL-FEASIBILITY.md) and remaining coverage limits before final transport selection.
-2. Define HTTP acquisition contracts.
-3. Plan implementation.
-4. Obtain explicit user authorization before starting implementation.
+1. Review the proposed contracts and acceptance criteria in D-017.
+2. Resolve open policy decisions relevant to individual acquisition.
+3. Obtain explicit user authorization before implementation.
 
 ## Mandatory template for new entries
 
@@ -48,6 +47,14 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — HTTP transport approved and contract proposed
+
+The owner approved PycURL/libcurl based on `e394880` and authorized documentation and planning only. The offline foundation remains `approved` and HTTP Acquisition remains `pending`.
+
+Updated `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/ROADMAP.md` and this record. D-016 preserves the feasibility limits. D-017 proposes contracts and acceptance criteria for owner review. The earlier counter discrepancy motivates separate retained and transferred lengths.
+
+Reviewed the documentation diff and links. Tests and feasibility experiments were outside this documentation task. The next action is owner review of D-017.
 
 ### 2026-12-12 — Follow-up feasibility checks
 

@@ -2,11 +2,11 @@
 
 Development follows the functional work modules below in order. Modules may be revisited when experimentation reveals limitations. The roadmap sets no deadlines or release boundaries.
 
-The existing offline CLI foundation is `approved` at `af26914`. Preparatory feasibility work has separate authorization. See [PROGRESS.md](PROGRESS.md) for its implementation and review history.
+The existing offline CLI foundation is `approved` at `af26914`. The separately authorized feasibility investigation is recorded at `e394880`. See [PROGRESS.md](PROGRESS.md) for its implementation and review history.
 
 ## Work modules
 
-1. **HTTP Acquisition** — Implement HTTP requests, connection policies, redirects, TLS verification, transfer limits, and error handling. The approved connection policies are recorded in [DECISIONS.md](DECISIONS.md#d-013--http-connection-policies). Follow the [approved acquisition requirements](DECISIONS.md#d-014--http-acquisition-requirements). Validate transport feasibility before committing to PycURL. Acquire an individual URL first, validate individual acquisition, then add batch processing and concurrency within this module.
+1. **HTTP Acquisition** — Implement HTTP requests, connection policies, redirects, TLS verification, transfer limits, and error handling. The approved connection policies are recorded in [DECISIONS.md](DECISIONS.md#d-013--http-connection-policies). Follow the [approved acquisition requirements](DECISIONS.md#d-014--http-acquisition-requirements). The owner selected PycURL/libcurl in D-016. Acquire an individual URL first, validate individual acquisition, then add batch processing and concurrency within this module.
 2. **Information and Evidence Storage** — Preserve acquired responses, resources, metadata, and integrity information. Support offline verification and reuse of evidence.
 3. **Analysis** — Extract and analyze relevant information from acquired web content and resources. Keep observations traceable to the evidence they came from and distinguish them from inferences.
 4. **Experimentation and Calibration** — Evaluate analysis with controlled and real-world cases, identify limitations, measure results, and improve the analysis iteratively. Findings may lead to revisiting earlier modules.
@@ -14,6 +14,19 @@ The existing offline CLI foundation is `approved` at `af26914`. Preparatory feas
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
 All six modules are `pending`. Approval of the roadmap and acquisition design does not authorize implementation of HTTP Acquisition.
+
+## HTTP Acquisition implementation plan (proposed, D-017)
+
+Each row depends on the preceding work. Implementation requires owner authorization. The [contract proposal](ARCHITECTURE.md#proposed-contract-and-responsibilities) and [feasibility record](PYCURL-FEASIBILITY.md) define the scope for review.
+
+| Order and objective | Acceptance and focused checks |
+| --- | --- |
+| 1. Individual URL contract and CLI | After owner review of D-017, integrate the request and result types with CLI parsing and output. Verify request settings, outcome mapping and presentation with synthetic complete, partial and failed results. Check repeated fields, missing data, binary round trips, redaction, terminal controls, pipes and exit codes. Existing offline commands retain their behavior. |
+| 2. Individual acquisition and safety | Connect the single-URL use case to the policy and transport adapter. Keep redirect decisions in the use case and transfer interruption in the adapter. Require D-013 policy compliance before any connection and for every redirect. Reject paths without enforceable destination control. Require bounded incomplete results, meaningful reasons and distinct timeout phases. Check allowed and denied decisions, exhausted budgets, TLS failures and interrupted data against the contract. |
+| 3. Validate individual acquisition | Use isolated fixtures and observe whether forbidden endpoints receive connections. Cover IPv6 pinning, changed resolution, connection reuse, inherited proxies and redirect budget boundaries. Check compressed prefixes, repeated headers and status versus completion. Verify metadata availability on supported builds, including TLS details and header fidelity for any claimed protocol. Record unsupported combinations and stop affected work on material gaps. |
+| 4. Batch processing and concurrency | Only after individual validation and review of batch semantics. Require isolated per-target state, bounded resource use, predictable cancellation, parseable JSONL and consistent mixed-result reporting. Check representative mixed outcomes, cancellation and absence of cross-target data leakage. |
+
+Storage, analysis and extended calibration remain in their respective modules.
 
 ## Authorization and review
 

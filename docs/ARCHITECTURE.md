@@ -28,18 +28,18 @@ CLI / Argument parsing (stdlib argparse)
   ├── Output adapters (text | json | jsonl)
   └── Application use cases (command layout pending)
          ├── URL & network policy
-         ├── HTTP transport adapter (PycURL/libcurl candidate)
+         ├── HTTP transport adapter (PycURL/libcurl, D-016)
          ├── Response classification
          ├── Evidence persistence (JSON + bytes + SHA-256)
          └── Static inventory and analysis (stdlib HTMLParser initially)
 ```
 
-Separate the HTTP client from use cases so business logic **does not depend** on PycURL constants/callbacks. A transport result carries acquisition information, completion status, and associated errors independently of presentation. D-014 defines what to collect. The exact data model and schema remain open.
+Separate the HTTP client from use cases so business logic **does not depend** on PycURL constants/callbacks. A transport result carries acquisition information, completion status, and associated errors independently of presentation. D-014 defines what to collect. The [initial contract](#proposed-contract-and-responsibilities) awaits approval.
 
 ### Dependencies
 
 - **Python 3.11+**: typing, CLI with `argparse`, TOML config with `tomllib`, JSON/CSV, hashing, and tests with `unittest` (or `pytest` only as a development dependency if justified).
-- **PycURL + libcurl**: candidate for HTTP transport, subject to D-014 feasibility validation. The batch implementation remains open.
+- **PycURL + libcurl**: approved HTTP transport under D-016. The batch implementation remains open.
 - **Initial HTML parsing**: standard library `html.parser`. If a corpus demonstrates limitations that affect results, separately propose another library; do not add it in advance.
 
 Support for HTTP/2, HTTP/3, DoH, and certain TLS features depends on the actual libcurl build. The CLI must expose its versions/capabilities through `soral version` (and record them in evidence), without assuming absent features exist.
@@ -48,7 +48,40 @@ Support for HTTP/2, HTTP/3, DoH, and certain TLS features depends on the actual 
 
 [D-013](DECISIONS.md#d-013--http-connection-policies) governs redirects, private and local destinations, TLS verification, and explicit overrides. [D-014](DECISIONS.md#d-014--http-acquisition-requirements) defines supported methods, transfer limits, acquisition information, request identification, implicit network behavior, and the validation sequence.
 
-Network policy applies to the effective destination and every redirect. Transport enforces limits during transfer, including when `Content-Length` is absent or inaccurate, and preserves received information with its completion status. Exact destination enforcement, byte accounting, and accounting across redirect chains remain open.
+Network policy applies to the effective destination and every redirect. Transport enforces limits during transfer, including when `Content-Length` is absent or inaccurate, and preserves received information with its completion status. The [feasibility findings](PYCURL-FEASIBILITY.md) apply to the tested build and fixtures. D-016 approves the transport choice.
+
+### Proposed contract and responsibilities
+
+D-017 is pending owner review. The following names describe data and responsibilities. They impose no package layout.
+
+| Boundary | Responsibility and proposed data |
+| --- | --- |
+| CLI and configuration | Reuse `cli.py`, `config.py` and the existing version. Resolve D-013/D-014 settings for one invocation. Keep offline commands usable independently of the native transport. |
+| Request | `original_url`, `method`, ordered `headers`, `user_agent`, and `settings` covering connection and transfer seconds, body and header byte limits, redirect mode and maximum, private access and certificate verification. Keep display preferences separate. |
+| Acquisition | Own the overall outcome, UTC start timestamp, elapsed time, ordered redirect decisions, remaining budgets and interruption reason. The network policy owns admission. Require an allowed effective destination before every connection, including each redirect. A peer observation after connection cannot establish prior authorization. |
+| Transport | Confine PycURL types, constants and exceptions to the adapter. Report observations and partial data in plain Python values. Retain the cause of a deliberate limit stop independently of the library error. |
+| Exchange | Requested and effective URLs, actual method and sent headers when observed, remote IP, HTTP version, status, ordered response header blocks, body bytes, counts, TLS and timings. Use lists of name/value pairs to preserve duplicate headers. Distinguish configured from observed headers. |
+| Redirect history | For each redirect record the source, HTTP status, proposed destination, decision and reason. A declined or blocked destination has no fabricated response. Keep the last observed response separate from the decision about the next destination. |
+| Result | Reuse the foundation's target and error concepts. Include `outcome`, `response`, `redirects`, `started_at`, `elapsed_ms` and optional `error` with stable `code`, safe `message`, `phase` and optional hop index. Use interruption reasons such as timeout, premature close, body limit or header limit. |
+| Presentation | Render a redacted view from the result. Reuse the existing sanitizer and JSON formatting where applicable. Keep policy, presentation and transport independent. Defer the H08 split until justified by growth. |
+
+TLS fields cover verification state, protocol, cipher and certificate summaries when available. Record connection, TLS completion, first byte and total time as cumulative milliseconds from the start of each exchange. Use UTC timestamps with an explicit offset. Represent missing observations as `null` with a reason keyed by field path (`unsupported`, `unavailable`, `not_applicable` or `redacted`). Zero and empty values denote observations.
+
+### Proposed accounting and outcomes
+
+- Report `transferred_bytes` for known encoded payload bytes excluding headers and framing, `decoded_bytes` for bytes delivered after content decoding, and `retained_bytes` for the actual bytes kept. Count delivered bytes independently and derive retained length from the retained data. Use null for an unreliable transferred count. The observed 31-byte prefix with a zero download counter illustrates the distinction.
+- Propose one transfer deadline and cumulative decoded body and header budgets across the chain, with connection time bounded by the remaining deadline and the connection limit. Exclude human prompt time from the transfer budget. Include status lines, delimiters, interim blocks and trailers in header accounting. Separate retained whole header lines from the amount encountered. Keep the reason for any cutoff. D-014 defaults remain provisional.
+- A fully received response is `complete` (0), including 404, 500, HEAD without a body and an intentionally unfollowed redirect. An interrupted response with usable response headers or body is `partial` (3). Operational failure before any usable response or a security rejection is `failed` (1). For a prohibited next hop, preserve earlier observations and give rejection precedence. Propose code 1 for an exhausted redirect limit with a requested continuation. Invalid arguments or configuration use 2 before acquisition.
+
+### Proposed output and privacy
+
+Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`. Leave the offline schema intact. JSON contains one result document for a single URL. JSONL emits the same object on one line. Allow additive optional fields and version incompatible changes. Validate with fixtures before freezing the contract.
+
+Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, escape controls and represent binary data safely. Base64 preserves bytes and provides no confidentiality.
+
+Propose a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Raw bodies may themselves contain secrets. The owner must decide whether explicit body display may disclose those bytes or requires withholding them. Never assume body redaction preserves byte fidelity.
+
+Treat a session as interactive for D-013 when stdin and stderr are terminals. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
 
 ### Downloads and types
 
