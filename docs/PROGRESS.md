@@ -46,6 +46,27 @@ This document is **not sufficient proof** that a feature exists. The continuing 
 
 ## Session log
 
+### 2026-12-12 — D18-R02-A.1 TLS progress correction
+
+The owner approved the TLS decision table and authorized this correction at `5cf5d7d` on `feature/evidence-storage`. This entry accompanies the corrective commit. D-018 remains `awaiting_review`.
+
+`src/soral/evidence.py` now validates TLS progress separately from terminal HTTP observations. DNS failure and explicit TLS negotiation errors exclude completed TLS observations on the affected exchange. An ambiguous pre-request error can retain completed TLS when the same exchange records a positive TLS completion time and the verification state agrees with request settings. A certificate fingerprint can survive a failed or interrupted negotiation. Earlier exchanges and HTTPS interruptions after HTTP activity preserve their observations. Plain HTTP has no TLS metadata or TLS completion time. Acquisition, the v1 manifest layout, and CLI output contracts use their existing behavior.
+
+`tests/test_evidence_native.py` adds a trusted loopback HTTPS regression that sets the cancellation event at libcurl's pre-request callback and delegates to the production callback. The transport recorded `cancelled / connect`, `verified`, positive `tls_ms`, and no outgoing HTTP headers. The writer published the genuine acquisition. The offline CLI verified the record with zero body artifacts. The same fixture exercised a trusted successful transfer, a trusted transfer cut short after the request, and an earlier verified HTTPS hop followed by failure on a later HTTP hop. Other native fixtures exercised TCP refusal, a handshake timeout and certificate verification failure.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -B -m unittest -v test_evidence_native.NativeEvidenceTests.test_native_trusted_tls_before_request_and_after_request test_evidence_native.NativeEvidenceTests.test_terminal_error_and_tls_consistency'
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -B -W always::ResourceWarning -m unittest discover -s tests -v'
+PYTHONPATH=src .venv/bin/python -B -S -m soral evidence verify /tmp/d018-rereview.t3kHiNYG/records --format json
+PYTHONPATH=src .venv/bin/python -B -S -m soral evidence verify /tmp/d018-rereview.t3kHiNYG/tls --format json
+PYTHONPATH=src .venv/bin/python -B -S -m soral evidence verify /tmp/soral-d018-final.Bhfoafvf/tmps6vtet0c/records --format json
+git diff --check
+```
+
+The two focused tests passed during development. The final integrated run passed all **84 tests**, including **23 native tests**, in a loopback-only namespace. The matching-digest decision-table cases rejected impossible DNS, handshake and verification combinations and accepted coherent pre-request completion, failed handshakes with fingerprints, and successful or interrupted transfers with unavailable optional metadata.
+
+An offline Python probe invoked the verification commands above and verified **25 genuine historical records and 23 artifacts** with site packages disabled. The probe also ran `evidence show` and `evidence verify` against rehashed temporary copies of a historical TLS record. A fingerprint on a failed certificate verification passed. A pre-request failure claiming verified TLS passed with a positive `tls_ms` and failed with `invalid_manifest` after that observation was removed. Exact connection progress can be unavailable. Protocol and cipher remain unsupported by the current producer, and peer fingerprint availability depends on the native backend. Wider native-build coverage remains unverified. The libcurl EOF limitation and deferred UX observations below still apply. Final independent review is pending.
+
 ### 2026-12-12 — D-018 TLS and header budget follow-up
 
 The owner authorized D18-R02-A.1 and D18-R02-B.1 at `d441298` on `feature/evidence-storage`. This entry accompanies the corrected checkpoint. D-018 remains `awaiting_review`.

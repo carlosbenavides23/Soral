@@ -256,6 +256,51 @@ def _header_history(blocks, status, error):
     return encodings, minimum_bytes
 
 
+def _check_tls(entry, verify_tls, code, phase):
+    secure = entry["requested_url"].startswith("https://")
+    tls = _optional(entry["tls"], _dict)
+    timings = _optional(entry["timings"], _dict)
+    if timings is not None:
+        for field in fields(Timings):
+            _optional(timings[field.name], _number)
+    tls_ms = timings["tls_ms"] if timings is not None else None
+
+    require(secure or (tls is None and tls_ms is None and phase != "tls"))
+    if phase == "destination" and timings is not None:
+        require(timings["connect_ms"] is None)
+    failed_verification = code == "tls_verification"
+    if failed_verification:
+        require(tls is not None and tls["verification"] == "failed")
+
+    # Connect and TLS timeouts can occur after negotiation, before libcurl
+    # reports outgoing headers. Explicit negotiation errors rule that out.
+    cannot_complete_tls = phase == "destination" or code in ("tls_error", "tls_verification")
+    if cannot_complete_tls:
+        require(tls_ms is None)
+    if tls is None:
+        return
+
+    verification = tls["verification"]
+    require(verification in (None, "verified", "failed", "disabled"))
+    if verification is not None:
+        require(verify_tls == (verification != "disabled"))
+        require((verification == "failed") == failed_verification)
+    for field in ("protocol", "cipher"):
+        _optional(tls[field], _string)
+    fingerprints = _optional(tls["certificate_sha256"], _list)
+    for digest in fingerprints or ():
+        _matches(DIGEST, digest)
+    if phase == "destination":
+        require(not fingerprints)
+
+    handshake_reported = (verification in ("verified", "disabled")
+                          or tls["protocol"] is not None or tls["cipher"] is not None)
+    if handshake_reported:
+        require(not cannot_complete_tls)
+        if phase in ("connect", "tls"):
+            require(tls_ms is not None and tls_ms > 0)
+
+
 def _exchange(entry, request, error, body_left, headers_left):
     for field in ("effective_url", "method", "remote_ip", "http_version"):
         _optional(entry[field], _string)
@@ -286,9 +331,7 @@ def _exchange(entry, request, error, body_left, headers_left):
     else:
         require(seen_headers is None or seen_headers <= headers_left)
     phase = error["phase"] if error is not None else None
-    before_tls = phase in ("destination", "connect")
-    incomplete_handshake = before_tls or phase == "tls"
-    if incomplete_handshake:
+    if phase in ("destination", "connect", "tls"):
         require(method is None and not blocks and seen_headers in (None, 0) and kept_headers in (None, 0))
     if complete:
         require(method is not None and status is not None)
@@ -296,35 +339,7 @@ def _exchange(entry, request, error, body_left, headers_left):
         if kept_headers is not None and seen_headers is not None:
             require(kept_headers == seen_headers)
 
-    tls = _optional(entry["tls"], _dict)
-    secure = entry["requested_url"].startswith("https://")
-    if phase == "tls":
-        require(secure)
-    if code == "tls_verification":
-        require(tls is not None and tls["verification"] == "failed")
-    if tls is not None:
-        require(secure)
-        verification = tls["verification"]
-        require(verification in (None, "verified", "failed", "disabled"))
-        if verification is not None:
-            require(request["settings"]["verify_tls"] == (verification != "disabled"))
-            require((verification == "failed") == (code == "tls_verification"))
-        for field in ("protocol", "cipher"):
-            _optional(tls[field], _string)
-        for digest in _optional(tls["certificate_sha256"], _list) or ():
-            _matches(DIGEST, digest)
-        if incomplete_handshake:
-            require(verification in (None, "failed") and tls["protocol"] is None and tls["cipher"] is None)
-        if before_tls:
-            require(not tls["certificate_sha256"])
-    timings = _optional(entry["timings"], _dict)
-    if timings is not None:
-        for field in fields(Timings):
-            _optional(timings[field.name], _number)
-        if incomplete_handshake:
-            require(timings["tls_ms"] is None)
-        if phase == "destination":
-            require(timings["connect_ms"] is None)
+    _check_tls(entry, request["settings"]["verify_tls"], code, phase)
 
     body = _optional(entry["body"], _dict)
     retained, decoded, transferred = (entry[key] for key in

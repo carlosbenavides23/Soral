@@ -10,10 +10,14 @@ import ssl
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
+from unittest.mock import patch
 
-from soral.acquisition import AcquisitionError
+from soral.acquisition import AcquisitionError, AcquisitionRequest, AcquisitionSettings
 from soral.evidence_reader import EvidenceReader
+from soral.evidence_store import EvidenceWriter
+from soral.fetch import fetch
 from test_evidence_store import rewrite
 from test_transport import BODY, COMPRESSED, serving
 
@@ -48,17 +52,21 @@ class NativeEvidenceTests(unittest.TestCase):
             record = Path(root) / evidence_id
             shutil.copytree(Path(self.root) / evidence_id, record)
             rewrite(record, edit)
-            proc = subprocess.run([sys.executable, "-m", "soral", "evidence", "verify",
-                                   root, evidence_id, "--format", "json"], env=self.env,
-                                  capture_output=True, text=True, timeout=8)
-            self.assertEqual(proc.returncode, int(not valid), proc.stdout + proc.stderr)
-            report = json.loads(proc.stdout)
-            if valid:
-                self.assertEqual(report["status"], "valid")
-            else:
-                self.assertEqual(report["errors"][0]["code"], "invalid_manifest")
+            self.verify_record(evidence_id, root=root, valid=valid)
 
-    def test_terminal_error_and_tls_consistency(self):
+    def verify_record(self, evidence_id, *, root=None, valid=True):
+        proc = subprocess.run([sys.executable, "-m", "soral", "evidence", "verify",
+                               root or self.root, evidence_id, "--format", "json"], env=self.env,
+                              capture_output=True, text=True, timeout=8)
+        self.assertEqual(proc.returncode, int(not valid), proc.stdout + proc.stderr)
+        report = json.loads(proc.stdout)
+        if valid:
+            self.assertEqual(report["status"], "valid")
+        else:
+            self.assertEqual(report["errors"][0]["code"], "invalid_manifest")
+        return report
+
+    def tls_fixture(self):
         cert, key = (Path(self.env["SORAL_CONFIG_HOME"]) / name for name in ("cert.pem", "key.pem"))
         subprocess.run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
@@ -67,6 +75,109 @@ class NativeEvidenceTests(unittest.TestCase):
         ], check=True, capture_output=True)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, key)
+        return cert, tls
+
+    def test_native_trusted_tls_before_request_and_after_request(self):
+        import pycurl
+
+        cert, tls = self.tls_fixture()
+        native_curl = pycurl.Curl
+        cancel = Event()
+        cancel_before_request = Event()
+
+        class FixtureCurl:
+            def __enter__(self):
+                self.client = native_curl()
+                self.client.setopt(pycurl.CAINFO, str(cert))
+                return self
+
+            def __exit__(self, *_):
+                self.client.close()
+
+            def __getattr__(self, name):
+                return getattr(self.client, name)
+
+            def setopt(self, option, value):
+                if option == pycurl.PREREQFUNCTION and cancel_before_request.is_set():
+                    # Signal cancellation at the real callback. The production callback
+                    # and adapter still decide when to abort and what to record.
+                    def stop_before_request(*args):
+                        cancel.set()
+                        return value(*args)
+                    self.client.setopt(option, stop_before_request)
+                else:
+                    self.client.setopt(option, value)
+
+        with serving(tls=tls) as secure, serving() as plain:
+            base = f"https://127.0.0.1:{secure.server_port}"
+            secure.foreign = f"http://127.0.0.1:{plain.server_port}/cut"
+            report_server_error = secure.handle_error
+
+            def handle_fixture_error(request, address):
+                # The cancelled TLS socket can reset while the fixture waits for HTTP.
+                if not isinstance(sys.exc_info()[1], ConnectionResetError):
+                    report_server_error(request, address)
+
+            secure.handle_error = handle_fixture_error
+
+            def acquire(path):
+                cancel.clear()
+                request = AcquisitionRequest(base + path, "GET", "soral-test", (),
+                                             AcquisitionSettings(allow_private=True, redirect_mode="follow"))
+                with patch.object(pycurl, "Curl", FixtureCurl):
+                    result = fetch(request, confirm=lambda _: True, on_start=lambda: None,
+                                   cancel=cancel, capture_history=True)
+                with EvidenceWriter.open(self.root) as writer:
+                    item = writer.save(request, result)["id"]
+                return result, item
+
+            cancel_before_request.set()
+            cancelled, item = acquire("/body")
+            exchange = cancelled.history[0].exchange
+            self.assertEqual((cancelled.error.code, cancelled.error.phase), ("cancelled", "connect"))
+            self.assertEqual(exchange.tls.verification, "verified")
+            self.assertGreater(exchange.timings.tls_ms, 0)
+            self.assertIsNone(exchange.sent_headers)
+            self.assertIsNone(exchange.method)
+            self.assertEqual(secure.seen, [])
+            self.assertEqual(self.verify_record(item)["artifacts_checked"], 0)
+            with EvidenceReader.open(self.root) as reader, reader.record(item) as stored:
+                self.assertEqual(stored.exchange()["tls"]["verification"], "verified")
+                self.assertEqual(stored.exchange()["timings"]["tls_ms"], exchange.timings.tls_ms)
+
+            cancel_before_request.clear()
+            for path in ("/body", "/cut", "/foreign"):
+                with self.subTest(path=path):
+                    result, item = acquire(path)
+                    self.assertEqual(result.history[0].exchange.tls.verification, "verified")
+                    if path == "/body":
+                        self.assertIsNone(result.error)
+                    else:
+                        self.assertEqual(result.error.code, "premature_close")
+                        self.assertEqual(result.error.hop_index, int(path == "/foreign"))
+                    self.assertGreater(self.verify_record(item)["artifacts_checked"], 0)
+
+        with socket.socket() as refused:
+            refused.bind(("127.0.0.1", 0))
+            item = self.capture(f"https://127.0.0.1:{refused.getsockname()[1]}/", code=1)
+            with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                self.assertEqual(record.manifest["acquisition"]["error"]["code"], "connection_error")
+                self.assertIsNone(record.exchange()["tls"]["verification"])
+                self.assertIsNone(record.exchange()["timings"]["tls_ms"])
+            self.verify_record(item)
+
+        with socket.create_server(("127.0.0.1", 0)) as idle:
+            item = self.capture(f"https://127.0.0.1:{idle.getsockname()[1]}/",
+                                "--connect-timeout", "0.15", code=1)
+            with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                error = record.manifest["acquisition"]["error"]
+                self.assertEqual((error["code"], error["phase"]), ("timeout", "tls"))
+                self.assertIsNone(record.exchange()["tls"]["verification"])
+                self.assertIsNone(record.exchange()["timings"]["tls_ms"])
+            self.verify_record(item)
+
+    def test_terminal_error_and_tls_consistency(self):
+        _, tls = self.tls_fixture()
         with serving() as origin, serving(tls=tls) as target:
             url = f"http://127.0.0.1:{origin.server_port}/foreign"
             origin.foreign = f"https://127.0.0.1:{target.server_port}/body"
@@ -106,25 +217,57 @@ class NativeEvidenceTests(unittest.TestCase):
             with self.subTest(item=item, edit=edit):
                 self.verify_edit(item, edit)
 
-        for code, phase, state in (("dns_error", "destination", "verified"),
-                                   ("connection_error", "connect", "disabled"),
-                                   ("timeout", "tls", "verified")):
-            def before_handshake(data):
-                error = AcquisitionError(code, phase, 1)
-                data["acquisition"]["error"] = dict(code=code, phase=phase, hop_index=1, message=error.message)
-                exchange = data["exchanges"][1]
-                exchange["tls"]["verification"] = state
-                data["request"]["settings"]["verify_tls"] = state == "verified"
-                if phase == "destination":
-                    exchange["timings"]["connect_ms"] = None
-                    data["missing"]["/exchanges/1/timings/connect_ms"] = "unavailable"
+        def update_observation(data, section, name, value, *, hop=1):
+            data["exchanges"][hop][section][name] = value
+            path = f"/exchanges/{hop}/{section}/{name}"
+            if value is None:
+                data["missing"][path] = "unavailable"
+            else:
+                data["missing"].pop(path, None)
 
-            with self.subTest(phase=phase):
-                self.verify_edit(failed, before_handshake)
-        self.verify_edit(failed, lambda d: (
-            d["exchanges"][1]["timings"].update(tls_ms=2),
-            d["missing"].pop("/exchanges/1/timings/tls_ms"),
-        ))
+        # Rehash each edited native record and check the normal offline verifier.
+        # A fingerprint can survive a failed handshake. A protocol or cipher
+        # alone cannot substantiate a pre-request completion claim.
+        for code, phase, state, elapsed, fingerprint, cipher, verify_tls, valid in (
+            ("dns_error", "destination", None, None, None, None, True, True),
+            ("dns_error", "destination", "verified", 2, None, None, True, False),
+            ("dns_error", "destination", None, None, ["a" * 64], None, True, False),
+            ("tls_error", "tls", None, None, ["a" * 64], None, True, True),
+            ("tls_error", "tls", "verified", 2, None, None, True, False),
+            ("tls_verification", "tls", "failed", None, ["a" * 64], None, True, True),
+            ("tls_verification", "tls", "failed", 2, None, None, True, False),
+            ("tls_verification", "tls", "failed", None, None, None, False, False),
+            ("connection_error", "connect", "disabled", None, None, None, False, False),
+            ("connection_error", "connect", "disabled", 2, None, None, False, True),
+            ("connection_error", "connect", "disabled", 2, None, None, True, False),
+            ("timeout", "connect", "verified", 2, None, None, True, True),
+            ("timeout", "tls", "verified", 2, None, "fixture-cipher", True, True),
+            ("timeout", "tls", "verified", 2, None, None, False, False),
+            ("timeout", "tls", None, None, None, "fixture-cipher", True, False),
+            ("timeout", "tls", "verified", 0, None, None, True, False),
+            ("cancelled", "connect", None, None, ["a" * 64], None, True, True),
+        ):
+            def edit(data):
+                error = AcquisitionError(code, phase, 1)
+                data["acquisition"]["error"].update(code=code, phase=phase, message=error.message)
+                data["request"]["settings"]["verify_tls"] = verify_tls
+                update_observation(data, "tls", "verification", state)
+                update_observation(data, "tls", "certificate_sha256", fingerprint)
+                update_observation(data, "tls", "cipher", cipher)
+                update_observation(data, "timings", "tls_ms", elapsed)
+                if phase == "destination":
+                    update_observation(data, "timings", "connect_ms", None)
+
+            with self.subTest(code=code, phase=phase, state=state, elapsed=elapsed, valid=valid):
+                self.verify_edit(failed, edit, valid=valid)
+
+        def missing_optional_tls(data, hop):
+            update_observation(data, "timings", "tls_ms", None, hop=hop)
+            update_observation(data, "tls", "certificate_sha256", None, hop=hop)
+
+        self.verify_edit(complete, lambda d: missing_optional_tls(d, 1), valid=True)
+        self.verify_edit(late_failure, lambda d: missing_optional_tls(d, 0), valid=True)
+        self.verify_edit(early_tls, lambda d: update_observation(d, "timings", "tls_ms", 2))
 
     def test_three_exchange_history_provenance_and_blocked_destination(self):
         with serving() as origin, serving() as receiver:
