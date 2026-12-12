@@ -12,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from soral.acquisition import AcquisitionError
 from soral.evidence_reader import EvidenceReader
 from test_evidence_store import rewrite
 from test_transport import BODY, COMPRESSED, serving
@@ -41,7 +42,7 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertEqual(data["evidence"]["status"], "saved")
         return data["evidence"]["id"]
 
-    def rejects_edit(self, evidence_id, edit):
+    def verify_edit(self, evidence_id, edit, *, valid=False):
         # Exercise actual offline verification with a matching manifest digest.
         with TemporaryDirectory() as root:
             record = Path(root) / evidence_id
@@ -50,8 +51,12 @@ class NativeEvidenceTests(unittest.TestCase):
             proc = subprocess.run([sys.executable, "-m", "soral", "evidence", "verify",
                                    root, evidence_id, "--format", "json"], env=self.env,
                                   capture_output=True, text=True, timeout=8)
-            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-            self.assertEqual(json.loads(proc.stdout)["errors"][0]["code"], "invalid_manifest")
+            self.assertEqual(proc.returncode, int(not valid), proc.stdout + proc.stderr)
+            report = json.loads(proc.stdout)
+            if valid:
+                self.assertEqual(report["status"], "valid")
+            else:
+                self.assertEqual(report["errors"][0]["code"], "invalid_manifest")
 
     def test_terminal_error_and_tls_consistency(self):
         cert, key = (Path(self.env["SORAL_CONFIG_HOME"]) / name for name in ("cert.pem", "key.pem"))
@@ -68,12 +73,21 @@ class NativeEvidenceTests(unittest.TestCase):
             failed = self.capture(url, "--follow", code=3)
             self.assertEqual(target.seen, [])
             complete = self.capture(url, "--follow", "--insecure")
+            target.foreign = f"http://127.0.0.1:{origin.server_port}/cut"
+            early_tls = self.capture(f"https://127.0.0.1:{target.server_port}/foreign",
+                                     "--follow", "--insecure", code=3)
+            late_failure = self.capture(f"https://127.0.0.1:{target.server_port}/cut", "--insecure", code=3)
             with EvidenceReader.open(self.root) as reader:
                 for item, verification, selected in ((failed, "failed", 0), (complete, "disabled", 1)):
                     with reader.record(item) as record:
                         self.assertEqual(record.manifest["exchanges"][1]["tls"]["verification"], verification)
                         self.assertEqual(record.manifest["acquisition"]["selected_exchange_index"], selected)
                         self.assertEqual(len(list(record.verify_artifacts())), selected + 1)
+                for item, secure_hop in ((early_tls, 0), (late_failure, 0)):
+                    with reader.record(item) as record:
+                        self.assertEqual(record.manifest["acquisition"]["error"]["code"], "premature_close")
+                        self.assertEqual(record.exchange(secure_hop)["tls"]["verification"], "disabled")
+                        self.assertGreater(len(list(record.verify_artifacts())), 0)
 
         def destination_rejected(data):
             data["request"]["settings"]["allow_private"] = False
@@ -90,7 +104,27 @@ class NativeEvidenceTests(unittest.TestCase):
             (failed, lambda d: d["exchanges"][1]["tls"].update(verification="verified")),
         ):
             with self.subTest(item=item, edit=edit):
-                self.rejects_edit(item, edit)
+                self.verify_edit(item, edit)
+
+        for code, phase, state in (("dns_error", "destination", "verified"),
+                                   ("connection_error", "connect", "disabled"),
+                                   ("timeout", "tls", "verified")):
+            def before_handshake(data):
+                error = AcquisitionError(code, phase, 1)
+                data["acquisition"]["error"] = dict(code=code, phase=phase, hop_index=1, message=error.message)
+                exchange = data["exchanges"][1]
+                exchange["tls"]["verification"] = state
+                data["request"]["settings"]["verify_tls"] = state == "verified"
+                if phase == "destination":
+                    exchange["timings"]["connect_ms"] = None
+                    data["missing"]["/exchanges/1/timings/connect_ms"] = "unavailable"
+
+            with self.subTest(phase=phase):
+                self.verify_edit(failed, before_handshake)
+        self.verify_edit(failed, lambda d: (
+            d["exchanges"][1]["timings"].update(tls_ms=2),
+            d["missing"].pop("/exchanges/1/timings/tls_ms"),
+        ))
 
     def test_three_exchange_history_provenance_and_blocked_destination(self):
         with serving() as origin, serving() as receiver:
@@ -176,7 +210,23 @@ class NativeEvidenceTests(unittest.TestCase):
             (header_cutoff, lambda d: d["request"]["settings"].update(max_header_size=header_budget + 1)),
         ):
             with self.subTest(item=item, edit=edit):
-                self.rejects_edit(item, edit)
+                self.verify_edit(item, edit)
+
+        def missing_header_counts(data, budget_offset=None):
+            minimum = 0
+            for hop, exchange in enumerate(data["exchanges"]):
+                for name in ("header_bytes_encountered", "header_bytes_retained"):
+                    exchange[name] = None
+                    data["missing"][f"/exchanges/{hop}/{name}"] = "unavailable"
+                for block in exchange["header_blocks"]:
+                    if block["status"] is not None:
+                        minimum += len(f"HTTP/1.1 {block['status']:03d}")
+                    minimum += sum(len(f"{name}:{value}") for name, value in block["headers"])
+            data["request"]["settings"]["max_header_size"] = 0 if budget_offset is None else minimum + budget_offset
+
+        self.verify_edit(complete, lambda d: missing_header_counts(d, -1))
+        self.verify_edit(complete, lambda d: missing_header_counts(d, 0), valid=True)
+        self.verify_edit(chunked, missing_header_counts)
 
     def test_connection_refusal_preserves_history_and_batch_continues(self):
         with serving() as origin, socket.socket() as unopened:

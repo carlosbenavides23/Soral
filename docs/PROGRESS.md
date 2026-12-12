@@ -46,6 +46,22 @@ This document is **not sufficient proof** that a feature exists. The continuing 
 
 ## Session log
 
+### 2026-12-12 — D-018 TLS and header budget follow-up
+
+The owner authorized D18-R02-A.1 and D18-R02-B.1 at `d441298` on `feature/evidence-storage`. This entry accompanies the corrected checkpoint. D-018 remains `awaiting_review`.
+
+- `src/soral/evidence.py` rejects observations of successful TLS establishment on the exchange affected by a destination, connection or handshake failure. Certificate fingerprints remain admissible during a failed handshake. Earlier TLS exchanges and interruptions after TLS establishment retain their observations.
+- The validator checks the minimum header size implied by retained status lines and fields even when both counters are unavailable. It charges at least that minimum against the cumulative header budget and uses known counts when available. The lower bound does not assume the terminating blank line was received.
+- `tests/test_evidence_native.py` covers rehashed contradictions for the three failure phases, a TLS completion timing on a failed handshake, and zero and cumulative header budget boundaries with missing counters. Native CLI cases also preserved TLS on an earlier redirect and on a transfer interrupted after TLS establishment.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -B -W always::ResourceWarning -m unittest discover -s tests -v'
+PYTHONPATH=src .venv/bin/python -B -S /tmp/soral-d018-a1b1-check.py
+git diff --check
+```
+
+The loopback-only integrated suite passed all 83 tests, including 22 native tests. The offline CLI probe verified 23 genuine historical HTTP records and two TLS records with site packages disabled. The HTTP records include the documented libcurl EOF case. A rehashed two-hop copy with a known count on the first hop and unavailable counters on the second passed at the combined lower bound and failed one byte below it. Parsed fields establish a conservative minimum when exact counts are unavailable. They cannot establish the original wire size or reconstruct framing. The owner validation and deferred UX observations below still apply. Final independent review is pending.
+
 ### 2026-12-12 — Owner manual validation of D-018
 
 The project owner reports that all ten manual scenarios passed. They covered individual acquisition and saving; filesystem layout and permissions; listing and structured output; retrieval and body recovery; redirects and hop selection; batches, duplicate targets and run grouping; failed acquisition storage and verification; budget exhaustion and scheduling stop; portability, tampering and modified body rejection; and protection of existing records. Final verification confirmed seven valid original evidence records and seven verified body artifacts.

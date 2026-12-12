@@ -276,6 +276,7 @@ def _exchange(entry, request, error, body_left, headers_left):
         _optional(entry[field], _count)
     complete = _bool(entry["complete"])
     kept_headers, seen_headers = entry["header_bytes_retained"], entry["header_bytes_encountered"]
+    require(minimum_headers <= headers_left)
     if kept_headers is not None:
         require(minimum_headers <= kept_headers <= headers_left)
     if seen_headers is not None:
@@ -284,7 +285,10 @@ def _exchange(entry, request, error, body_left, headers_left):
         require(seen_headers is not None and seen_headers > headers_left)
     else:
         require(seen_headers is None or seen_headers <= headers_left)
-    if error is not None and error["phase"] in ("destination", "connect", "tls"):
+    phase = error["phase"] if error is not None else None
+    before_tls = phase in ("destination", "connect")
+    incomplete_handshake = before_tls or phase == "tls"
+    if incomplete_handshake:
         require(method is None and not blocks and seen_headers in (None, 0) and kept_headers in (None, 0))
     if complete:
         require(method is not None and status is not None)
@@ -294,7 +298,7 @@ def _exchange(entry, request, error, body_left, headers_left):
 
     tls = _optional(entry["tls"], _dict)
     secure = entry["requested_url"].startswith("https://")
-    if error is not None and error["phase"] == "tls":
+    if phase == "tls":
         require(secure)
     if code == "tls_verification":
         require(tls is not None and tls["verification"] == "failed")
@@ -309,10 +313,18 @@ def _exchange(entry, request, error, body_left, headers_left):
             _optional(tls[field], _string)
         for digest in _optional(tls["certificate_sha256"], _list) or ():
             _matches(DIGEST, digest)
+        if incomplete_handshake:
+            require(verification in (None, "failed") and tls["protocol"] is None and tls["cipher"] is None)
+        if before_tls:
+            require(not tls["certificate_sha256"])
     timings = _optional(entry["timings"], _dict)
     if timings is not None:
         for field in fields(Timings):
             _optional(timings[field.name], _number)
+        if incomplete_handshake:
+            require(timings["tls_ms"] is None)
+        if phase == "destination":
+            require(timings["connect_ms"] is None)
 
     body = _optional(entry["body"], _dict)
     retained, decoded, transferred = (entry[key] for key in
@@ -340,6 +352,7 @@ def _exchange(entry, request, error, body_left, headers_left):
                 require(transferred == decoded)
             else:
                 require(not decoded or transferred != 0)
+    return max(seen_headers or 0, kept_headers or 0, minimum_headers)
 
 
 _REDIRECT_REASONS = {
@@ -500,9 +513,8 @@ def _validate(manifest, evidence_id):
     body_left, headers_left = settings["max_body_size"], settings["max_header_size"]
     for hop, entry in enumerate(exchanges):
         require(_count(entry["hop_index"]) == hop)
-        _exchange(entry, request, None if entry["complete"] else error, body_left, headers_left)
+        headers_left -= _exchange(entry, request, None if entry["complete"] else error, body_left, headers_left)
         body_left -= entry["retained_bytes"] or 0
-        headers_left -= entry["header_bytes_encountered"] or entry["header_bytes_retained"] or 0
         target = request["original_url"] if hop == 0 else redirects[hop - 1]["proposed_url"]
         require(entry["requested_url"] == _normalized_url(_string(target)))
         if entry["complete"] and entry["status"] in REDIRECT_STATUSES and _location_headers(entry):
