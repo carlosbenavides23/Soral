@@ -1,6 +1,6 @@
 # Information and Evidence Storage — implementation plan and acceptance criteria
 
-**Decision** [D-018](DECISIONS.md#d-018--information-and-evidence-storage), approved by the owner on 2026-12-12 including amendments A–D. **Module status** `awaiting_review`. HTTP Acquisition is approved at baseline `74c0738`. The implementation began at `d0ce6e9` after explicit owner authorization.
+**Decision** [D-018](DECISIONS.md#d-018--information-and-evidence-storage), approved by the owner on 2026-12-12 including amendments A–D. **Module status** completed and `approved`. The project owner approved all five tasks at validated checkpoint `df2c013` following the final independent review. HTTP Acquisition is approved at baseline `74c0738`. The implementation began at `d0ce6e9` after explicit owner authorization.
 
 After separate explicit owner authorization, execute Tasks 1–5 in order under one `/goal`. Use the validation matrix and completion checklist for implementation and independent review. No intermediate approvals are required for routine decisions. Stop at `awaiting_review`. Only the owner can approve the module.
 
@@ -264,16 +264,16 @@ Document actual environment, selected cases, skips and failures. An unexecuted n
 
 Require observable evidence against every item in the final review.
 
-- [ ] **Fidelity.** Versioned records cover complete, partial and failed results. All observed exchanges and redirect links, exact retained bytes, empty versus absent bodies, unredacted ordered metadata, settings, provenance, timings, TLS, counts and missing reasons survive round trips. Document parsed-header and decoded-body limits.
-- [ ] **Persistence.** Only explicit saving writes evidence. Unique IDs, invocation grouping, duplicates, relocation and fresh-process retrieval work. A small offline reader provides validated metadata and exact verified artifacts without PycURL or network activity.
-- [ ] **Integrity.** Check every manifest digest, artifact digest and size. Detect missing, substituted, changed and inconsistent files. Neither offline display nor reader can deliver different bytes from those verified. Document authenticity limitations.
-- [ ] **Filesystem.** Enforce private modes, ownership, controlled paths, safe file types, no symlink traversal, exclusive publication and no overwrite. Identify unfinished work and preserve existing records through interruption.
-- [ ] **Privacy.** Full metadata and bodies stay private on disk. Warn once on save. Keep ordinary reports redacted, diagnostics safe, bodies explicit, terminal output escaped and machine streams clean. No active warnings offline.
-- [ ] **Operations.** Compact listings, show, verify, receipts, all formats and exit semantics pass. Preserve bounded concurrency, completion order, streaming before EOF, duplicate identity, cancellation and separate acquisition and storage outcomes.
-- [ ] **Limits.** Enforce both budgets. Stop new scheduling on exhaustion, drain active work, save only fitting records and report omissions and stopping reasons accurately. Bound memory and temporary resources when enumerating, hashing and delivering bytes.
-- [ ] **Compatibility.** Existing behavior without saving, transport security and acquisition limits remain intact. No new dependencies or unrelated changes.
-- [ ] **Validation.** Contract fixtures, success, adversarial and fault tests, relevant regression checks and controlled native integration pass. Record exact commands, results, limitations and any unverified scope.
-- [ ] **Review.** Review cumulative diff and documentation. No unresolved critical or high findings. At `awaiting_review` request independent audit and stop. Findings require severity, location, reproduction, impact, recommendation and uncovered scope. Owner approval alone closes the module.
+- [x] **Fidelity.** Versioned records cover complete, partial and failed results. All observed exchanges and redirect links, exact retained bytes, empty versus absent bodies, unredacted ordered metadata, settings, provenance, timings, TLS, counts and missing reasons survive round trips. Document parsed-header and decoded-body limits.
+- [x] **Persistence.** Only explicit saving writes evidence. Unique IDs, invocation grouping, duplicates, relocation and fresh-process retrieval work. A small offline reader provides validated metadata and exact verified artifacts without PycURL or network activity.
+- [x] **Integrity.** Check every manifest digest, artifact digest and size. Detect missing, substituted, changed and inconsistent files. Neither offline display nor reader can deliver different bytes from those verified. Document authenticity limitations.
+- [x] **Filesystem.** Enforce private modes, ownership, controlled paths, safe file types, no symlink traversal, exclusive publication and no overwrite. Identify unfinished work and preserve existing records through interruption.
+- [x] **Privacy.** Full metadata and bodies stay private on disk. Warn once on save. Keep ordinary reports redacted, diagnostics safe, bodies explicit, terminal output escaped and machine streams clean. No active warnings offline.
+- [x] **Operations.** Compact listings, show, verify, receipts, all formats and exit semantics pass. Preserve bounded concurrency, completion order, streaming before EOF, duplicate identity, cancellation and separate acquisition and storage outcomes.
+- [x] **Limits.** Enforce both budgets. Stop new scheduling on exhaustion, drain active work, save only fitting records and report omissions and stopping reasons accurately. Bound memory and temporary resources when enumerating, hashing and delivering bytes.
+- [x] **Compatibility.** Existing behavior without saving, transport security and acquisition limits remain intact. No new dependencies or unrelated changes.
+- [x] **Validation.** Contract fixtures, success, adversarial and fault tests, relevant regression checks and controlled native integration pass. Record exact commands, results, limitations and any unverified scope.
+- [x] **Review.** Review cumulative diff and documentation. No unresolved critical or high findings. At `awaiting_review` request independent audit and stop. Findings require severity, location, reproduction, impact, recommendation and uncovered scope. Owner approval alone closes the module.
 
 ## 8. Delegation and escalation
 
@@ -299,4 +299,4 @@ Defer inventory, HTML/JS/CSS extraction, secondary retrieval, analysis and infer
 - The writer preflights Linux `renameat2(RENAME_NOREPLACE)` and directory synchronization on the chosen filesystem. It syncs staged files and directories, publishes by exclusive rename and syncs the root before acknowledging. Failure of the last sync can leave a visible record with unconfirmed durability. Abrupt termination can leave private staging data.
 - The reader verifies bodies up to 64 KiB in memory. Larger bodies use an anonymous temporary snapshot streamed in 64 KiB chunks. Snapshot writes are bounded by the artifact size and the independent reader ceiling. A zero ceiling permits in-memory reads up to 64 KiB and rejects artifacts that require a temporary snapshot. The consumer receives a read-only interface to the verified copy with reads limited to 64 KiB per call. Full verification reads incrementally without a snapshot.
 - Batch scheduling keeps intake stop and transfer cancellation separate. Completion order drives writes, receipts and output. A budget stop with unknown input completion reports a partial batch if some work succeeded. A late input error already detected retains exit 2.
-- Review status and actual validation are recorded in the [progress entry](PROGRESS.md#2026-12-12--d-018-delivered-for-independent-review).
+- The final review verdict, owner approval, and validation results are recorded in the [closure entry](PROGRESS.md#2026-12-12--d-018-approved-and-completed).

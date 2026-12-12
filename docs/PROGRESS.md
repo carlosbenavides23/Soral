@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Work module in review:** Information and Evidence Storage.
+**Latest approved work module:** Information and Evidence Storage at validated checkpoint `df2c013`.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -10,7 +10,7 @@
 | Work module | Status |
 | --- | --- |
 | HTTP Acquisition | `approved` |
-| Information and Evidence Storage | `awaiting_review` |
+| Information and Evidence Storage | `approved` |
 | Analysis | `pending` |
 | Experimentation and Calibration | `pending` |
 | User Experience | `pending` |
@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-Final independent re-review of the Information and Evidence Storage checkpoint against D-018 is pending. The owner has completed manual validation and recorded its results below. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
+D-018 is complete. Analysis remains pending and requires separate owner authorization.
 
 ## Mandatory template for new entries
 
@@ -45,6 +45,16 @@ Final independent re-review of the Information and Evidence Storage checkpoint a
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — D-018 approved and completed
+
+The final independent review of `df2c013` against `5cf5d7d` returned **APPROVED FOR OWNER ACCEPTANCE**. The project owner then explicitly approved D-018, including all five tasks, and authorized its integration into `main`. All blocking findings were resolved, including the final TLS consistency correction under D18-R02-A.1. D-018 moved from `awaiting_review` to `approved` and is complete.
+
+The final integrated suite passed **84 tests**, including **23 native tests**. The owner passed **10 manual scenarios** and verified seven original records and seven body artifacts. The independent reviewer verified **25 historical evidence records and 23 artifacts** offline. The reviewer also reproduced cancellation after trusted TLS establishment and before outgoing HTTP headers, then confirmed successful evidence publication and offline verification.
+
+The four presentation observations in the [owner manual validation entry](#2026-12-12--owner-manual-validation-of-d-018) remain deferred to User Experience. Recorded transport limitations still apply, including the [libcurl EOF behavior](#2026-12-12--d-018-corrections-after-independent-re-review), unavailable TLS protocol and cipher metadata, and fingerprints that depend on the native backend.
+
+This closure updates AGENTS.md, README.md, and the architecture, decisions, evidence plan, roadmap, and progress documents. Existing validation results apply to the approved implementation checkpoint. No tests were rerun for the documentation-only closure. Analysis remains pending.
 
 ### 2026-12-12 — D18-R02-A.1 TLS progress correction
 

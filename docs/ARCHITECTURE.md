@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. The D-018 storage implementation is `awaiting_review`.
+**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. Information and Evidence Storage and all five D-018 tasks are completed and approved at validated checkpoint `df2c013`.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -141,7 +141,7 @@ On Ctrl+C, stop scheduling and use cooperative cancellation during resolution an
 
 ## 6. Information and Evidence Storage (D-018)
 
-D-018 is implemented and awaits independent review. Saving extends the selected-response contract with references to ordered exchanges, per-hop availability, request context and producer versions before presentation. See the [storage contract and implementation plan](EVIDENCE-STORAGE.md). Keep the selected exchange and D-017 outcome intact. A blocked destination has no invented response.
+The owner approved D-018 after the final independent acceptance review of `df2c013`. Saving extends the selected-response contract with references to ordered exchanges, per-hop availability, request context and producer versions before presentation. See the [storage contract and implementation plan](EVIDENCE-STORAGE.md). Keep the selected exchange and D-017 outcome intact. A blocked destination has no invented response.
 
 Explicit `--save DIRECTORY` preserves all available acquired metadata unredacted and exact retained decoded bytes, including prefixes. Private evidence may contain credentials, cookies, tokens, personal information and other sensitive content. Emit a brief stderr privacy warning. Apply existing redaction and terminal safety to ordinary presentation and diagnostics.
 
