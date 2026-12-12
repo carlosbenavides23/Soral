@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** HTTP Acquisition, Task 3 awaiting review.
+**Active work module:** HTTP Acquisition, output refinements after Task 3 approval.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -16,11 +16,11 @@
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 and 2 at `e3ca380` and `d201f1f`, and authorized Task 3.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 through 3 at `e3ca380`, `d201f1f`, and `64fb159`, and authorized output refinements.
 
 ## Next steps
 
-1. Review Task 3.
+1. Review the output refinements.
 2. Obtain separate authorization before beginning Task 4.
 
 ## Mandatory template for new entries
@@ -46,6 +46,18 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### Acquisition output refinements
+
+The owner approved Task 3 at `64fb159` and authorized targeted presentation changes. HTTP Acquisition remains `in_progress`. The shared redacted view now retains ordinary paths and standard header values while protecting authentication, cookies, query data, and unlisted header values. Recognized sensitive path components are masked. These rules cannot detect arbitrary secrets in paths or allowlisted values. The default text summary groups request, response, and transfer fields. Text displays timings to two decimal places, fingerprints line by line, and readable body line breaks with terminal controls escaped. Machine output preserves timing precision and Base64 bytes. Updated fetch help with defaults and units.
+
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -p test_fetch.py -v` passed 11 tests. The targeted production redaction and pipes fixture also passed in the existing PycURL environment:
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1; /tmp/soral-check.LdhhoeoS/env/bin/python -m unittest discover -s tests -p test_transport.py -k cli_redaction -v'
+```
+
+Files changed include `src/soral/acquisition_output.py`, `src/soral/fetch_cli.py`, both fetch and transport test files, and the current decisions, progress, roadmap and usage documentation. The targeted checks cover the output changes without repeating the Task 3 suite. Task 4 requires separate authorization.
 
 ### HTTP Acquisition Task 3 delivered for review
 

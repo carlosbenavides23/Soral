@@ -17,6 +17,7 @@ from soral.acquisition import (
     Timings, TLSInfo,
 )
 from soral.cli import main
+from soral.fetch_cli import _confirm_redirect
 
 URL = "https://example.invalid/"
 START = datetime(2026, 12, 12, 0, 0, tzinfo=timezone(timedelta(hours=-6)))
@@ -201,12 +202,16 @@ class FetchTests(unittest.TestCase):
         })
 
     def test_redaction_in_every_output_and_terminal_sanitization(self):
-        url = "https://user:secret@example.invalid/secret?token=secret#secret"
+        url = "https://user:credential-secret@example.invalid/docs/%74oken/path-secret/guide%3Bid=matrix-secret?token=query-secret#fragment-secret"
         headers = (("Set-Cookie", "session=secret"), ("Set-Cookie", "theme=secret"),
-                   ("X-Custom-Key", "secret"), ("Content-Length", "18"), ("Bad\x1bName", "secret"))
+                   ("X-Custom-Key", "secret"), ("Content-Length", "18"), ("Bad\x1bName", "secret"),
+                   ("Content-Type", "text/plain; charset=utf-8"), ("Server", "fixture/2\x1b[31m"),
+                   ("Date", "Sat, 12 Dec 2026 00:00:00 GMT"), ("Proxy-Authenticate", "secret"))
         exchange = replace(
-            response(302, b"payload\x1b[31m\n\x07"),
-            effective_url=url, sent_headers=(("Authorization", "secret"),),
+            response(302, b"payload\x1b[31m\r\nsecond\rline\n\x07"),
+            effective_url=url, sent_headers=(("Authorization", "secret"), ("Cookie", "secret"),
+                                            ("User-Agent", "fixture-agent/1"), ("Accept", "text/plain"),
+                                            ("Host", "example.invalid"), ("Accept-Encoding", "gzip, br")),
             header_blocks=(HeaderBlock(302, headers, "final"),),
         )
         value = replace(result(exchange, redirects=(
@@ -220,13 +225,69 @@ class FetchTests(unittest.TestCase):
             self.assertNotIn("payload", out)
             self.assertNotIn("\x1b", out)
             self.assertEqual(out.count("Set-Cookie"), 2)
-            self.assertIn("18", out)
-            self.assertIn("declined", out)
+            for visible in ("18", "declined", "/docs/%74oken/[redacted]/guide;[redacted]",
+                            "text/plain; charset=utf-8", "fixture/2", "Sat, 12 Dec 2026",
+                            "fixture-agent/1", "gzip, br"):
+                self.assertIn(visible, out)
         out = self.call(["--body"], acquire=acquire)[1]
-        self.assertIn(r"payload\u001b[31m\u000a\u0007", out)
+        self.assertIn("payload\\u001b[31m\nsecond\\u000dline\n\\u0007", out)
         self.assertNotIn("\x07", out)
         out = self.call(["--body"], acquire=Mock(return_value=result(response(body=b"\xff"))))[1]
         self.assertIn("Base64 /w==", out)
+
+    def test_redirect_prompt_uses_the_same_redacted_url(self):
+        stderr = io.StringIO()
+        with patch.object(sys, "stdin", io.StringIO("n\n")), contextlib.redirect_stderr(stderr):
+            self.assertFalse(_confirm_redirect("https://user:secret@example.invalid/docs?key=secret#secret"))
+        self.assertIn("https://example.invalid/docs?", stderr.getvalue())
+        self.assertNotIn("secret", stderr.getvalue())
+
+    def test_summary_and_verbose_timing_precision(self):
+        fingerprints = ("a" * 64, "b" * 64)
+        exchange = response(
+            body=b"hello", method="GET", remote_ip="192.0.2.1", http_version="1.1",
+            header_blocks=(
+                HeaderBlock(103, (("Content-Type", "application/json"),), "interim"),
+                HeaderBlock(200, (("Content-Type", "text/plain"),), "final"),
+            ),
+            tls=TLSInfo(verification="verified", certificate_sha256=fingerprints),
+            timings=Timings(connect_ms=1.236, total_ms=32.001),
+        )
+        acquire = Mock(return_value=result(exchange, elapsed_ms=35.6789))
+        code, out, err = self.call(acquire=acquire)
+        self.assertEqual((code, err), (0, ""))
+        self.assertLess(out.index("\nRequest\n"), out.index("\nResponse\n"))
+        self.assertLess(out.index("\nResponse\n"), out.index("\nTransfer\n"))
+        for label, value in (
+            ("Original URL", URL), ("Effective URL", URL), ("Method", "GET"), ("HTTP status", "200"),
+            ("HTTP version", "1.1"), ("Remote IP", "192.0.2.1"), ("Content-Type", "text/plain"),
+            ("TLS verification", "verified"), ("Retained bytes", "5"), ("Redirects", "0"),
+            ("Total (ms)", "35.68"),
+        ):
+            self.assertIn(f"  {label:<16} {value}", out)
+        self.assertNotIn("application/json", out)
+        _, verbose, _ = self.call(["--verbose"], acquire=acquire)
+        self.assertIn("Connect          1.24", verbose)
+        for fingerprint in fingerprints:
+            self.assertIn(f"SHA-256          {fingerprint}\n", verbose)
+        machine = json.loads(self.call(["--format", "json"], acquire=acquire)[1])
+        self.assertEqual(machine["elapsed_ms"], 35.6789)
+        self.assertEqual(machine["response"]["timings"]["connect_ms"], 1.236)
+        self.assertEqual(machine["response"]["tls"]["certificate_sha256"], list(fingerprints))
+
+    def test_help_descriptions_and_defaults(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as result:
+                main(["fetch", "--help"])
+        self.assertEqual((result.exception.code, err.getvalue()), (0, ""))
+        help_text = " ".join(out.getvalue().split())
+        for description in ("absolute HTTP or HTTPS URL", "default: GET", "repeatable",
+                            f"default: soral/{__version__}", "seconds (default: 5)",
+                            "excluding prompts (default: 30)", "bytes (default: 10485760)",
+                            "bytes (default: 131072)", "maximum redirects to follow (default: 5)",
+                            "default: text"):
+            self.assertIn(description, help_text)
 
     def test_color_is_stream_specific_and_respects_no_color(self):
         acquire = Mock(return_value=result(response()))

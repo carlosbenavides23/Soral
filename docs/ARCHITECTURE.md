@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Tasks 1 and 2 are approved. Task 3 is awaiting review.
+**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Tasks 1 through 3 are approved. HTTP Acquisition remains in progress.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -77,9 +77,9 @@ TLS fields cover verification state, protocol, cipher and certificate summaries 
 
 Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`. Leave the offline schema intact. JSON contains one result document for a single URL. JSONL emits the same object on one line. Allow additive optional fields and version incompatible changes. Validate with fixtures before freezing the contract.
 
-Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, escape controls and represent binary data safely. Base64 preserves bytes and provides no confidentiality.
+Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, keep LF line breaks, normalize CRLF to LF, and escape other controls. Display non-UTF-8 or NUL-containing bodies as Base64. Base64 preserves bytes and provides no confidentiality.
 
-Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets. Task 1 displays the URL origin and masks user information, non-root path, query and fragment. Header names and order remain visible, while values are masked except for allowlisted content lengths and known content encodings. Structured errors use fixed messages. Machine-readable output includes the redacted metadata regardless of `--verbose`; that flag extends the text view.
+Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets. Show ordinary URL paths. Omit user information, the entire query and the fragment, and mask path parameters and values associated with recognized credential or token labels. Keep header names, order and duplicates. Allow values for standard descriptive and protocol headers such as Host, User-Agent, Accept, Content-Type, Server, and Date. Mask authentication and cookie values and all unlisted values, including custom headers. Apply the same URL rule to redirect prompts. Redaction cannot identify every secret embedded in otherwise ordinary paths or header values. Structured errors use fixed messages. Machine-readable output includes the redacted metadata regardless of `--verbose`; that flag extends the text view. Text uses Request, Response, and Transfer sections. Timings display two decimal places in text and retain numeric precision in JSON and JSONL, and certificate fingerprints appear on separate text lines.
 
 Treat a session as interactive for D-013 when stdin and stderr are terminals. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
 

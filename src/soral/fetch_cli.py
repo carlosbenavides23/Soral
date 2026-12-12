@@ -22,21 +22,30 @@ class FetchArgumentError(ValueError):
 
 
 def add_fetch_arguments(parser):
-    parser.add_argument("url", metavar="URL")
-    parser.add_argument("--method", choices=("GET", "HEAD", "OPTIONS"), default="GET")
-    parser.add_argument("--header", action="append", default=[], metavar="NAME: VALUE")
-    parser.add_argument("--user-agent", default=f"soral/{__version__}")
-    parser.add_argument("--connect-timeout", default=str(DEFAULT_SETTINGS.connect_timeout), metavar="SECONDS")
-    parser.add_argument("--timeout", default=str(DEFAULT_SETTINGS.timeout), metavar="SECONDS")
-    parser.add_argument("--max-body-size", default=str(DEFAULT_SETTINGS.max_body_size), metavar="BYTES")
-    parser.add_argument("--max-header-size", default=str(DEFAULT_SETTINGS.max_header_size), metavar="BYTES")
-    parser.add_argument("--max-redirects", default=str(DEFAULT_SETTINGS.max_redirects))
-    parser.add_argument("--follow", action="store_true", help="follow redirects without prompting")
-    parser.add_argument("--allow-private", action="store_true", help="permit private and local destinations")
-    parser.add_argument("--insecure", action="store_true", help="disable certificate verification")
-    parser.add_argument("--verbose", action="store_true", help="show extended acquisition details")
-    parser.add_argument("--body", action="store_true", help="explicitly disclose retained body bytes")
-    parser.add_argument("--format", choices=("text", "json", "jsonl"), default="text")
+    parser.add_argument("url", metavar="URL", help="absolute HTTP or HTTPS URL")
+    parser.add_argument("--method", choices=("GET", "HEAD", "OPTIONS"), default="GET",
+                        help="HTTP request method (default: %(default)s)")
+    parser.add_argument("--header", action="append", default=[], metavar="NAME: VALUE",
+                        help="add a request header (repeatable)")
+    parser.add_argument("--user-agent", default=f"soral/{__version__}",
+                        help="set the User-Agent header (default: %(default)s)")
+    parser.add_argument("--connect-timeout", default=f"{DEFAULT_SETTINGS.connect_timeout:g}", metavar="SECONDS",
+                        help="connection timeout per hop in seconds (default: %(default)s)")
+    parser.add_argument("--timeout", default=f"{DEFAULT_SETTINGS.timeout:g}", metavar="SECONDS",
+                        help="total transfer timeout in seconds, excluding prompts (default: %(default)s)")
+    parser.add_argument("--max-body-size", default=str(DEFAULT_SETTINGS.max_body_size), metavar="BYTES",
+                        help="decoded body limit across all hops in bytes (default: %(default)s)")
+    parser.add_argument("--max-header-size", default=str(DEFAULT_SETTINGS.max_header_size), metavar="BYTES",
+                        help="response header limit across all hops in bytes (default: %(default)s)")
+    parser.add_argument("--max-redirects", default=str(DEFAULT_SETTINGS.max_redirects), metavar="COUNT",
+                        help="maximum redirects to follow (default: %(default)s)")
+    parser.add_argument("--follow", action="store_true", help="follow redirects without prompting (default: ask in a terminal)")
+    parser.add_argument("--allow-private", action="store_true", help="permit private and local destinations (blocked by default)")
+    parser.add_argument("--insecure", action="store_true", help="disable TLS certificate verification (enabled by default)")
+    parser.add_argument("--verbose", action="store_true", help="show headers, redirect details and timings in text output")
+    parser.add_argument("--body", action="store_true", help="display retained body bytes (omitted by default)")
+    parser.add_argument("--format", choices=("text", "json", "jsonl"), default="text",
+                        help="result format (default: %(default)s)")
 
 
 def _seconds(value: str, option: str) -> float:

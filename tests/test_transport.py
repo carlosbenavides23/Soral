@@ -124,6 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Repeat", "one")
         self.send_header("X-Repeat", "two")
         if path == "/metadata?query=fixture-query-secret":
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Set-Cookie", "session=fixture-cookie-secret")
             self.send_header("X-Sensitive", "fixture-response-secret")
             self.send_header("X-Control", "before\x1b[31mafter")
@@ -393,6 +394,9 @@ class NativeTests(unittest.TestCase):
                         self.assertIn("servers may log your activity", proc.stderr)
                         self.assertNotIn("fixture-", proc.stdout + proc.stderr)
                         self.assertNotIn("\x1b", proc.stdout + proc.stderr)
+                        if exit_code == 0:
+                            self.assertIn("/metadata", proc.stdout)
+                            self.assertIn("text/plain; charset=utf-8", proc.stdout)
                         if fmt != "text":
                             data = json.loads(proc.stdout)
                             self.assertEqual(data["response"]["status"], 404)

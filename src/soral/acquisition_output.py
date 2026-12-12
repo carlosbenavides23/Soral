@@ -4,13 +4,42 @@ from dataclasses import asdict
 from datetime import timezone
 import math
 import re
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from .acquisition import HEADER_TOKEN, AcquisitionResult, Header
 from .contracts import render, sanitize
 
 REDACTED = "[redacted]"
-SAFE_ENCODINGS = {"identity", "gzip", "deflate", "br", "zstd", "compress"}
+VISIBLE_HEADERS = {
+    "host", "user-agent", "accept", "accept-encoding", "accept-language", "accept-ranges",
+    "content-type", "content-length", "content-encoding", "content-language",
+    "server", "date", "allow", "age", "last-modified", "connection", "transfer-encoding",
+    "cache-control", "expires", "pragma", "vary", "retry-after",
+}
+SENSITIVE_PATH_LABELS = {
+    "access-token", "api-key", "apikey", "auth", "authorization", "credential", "credentials",
+    "key", "password", "refresh-token", "reset", "reset-password", "secret", "session", "session-id", "signature",
+    "token",
+}
+
+
+def _safe_path(path: str) -> str:
+    safe = []
+    mask_next = False
+    for segment in path.split("/"):
+        if not segment:
+            safe.append(segment)
+            continue
+        component, *matrix = re.split(r";|%3b", segment, maxsplit=1, flags=re.IGNORECASE)
+        decoded = unquote(component)
+        label, equals, _ = decoded.partition("=")
+        sensitive = label.lower().replace("_", "-") in SENSITIVE_PATH_LABELS
+        safe.append(
+            REDACTED if mask_next or (sensitive and equals)
+            else component + (f";{REDACTED}" if matrix else "")
+        )
+        mask_next = sensitive and not equals
+    return sanitize("/".join(safe))
 
 
 def safe_url(value: str | None) -> str | None:
@@ -21,13 +50,11 @@ def safe_url(value: str | None) -> str | None:
         host = parts.hostname
         if parts.scheme not in {"http", "https"} or not host:
             return REDACTED
-        # Keep only the origin. Arbitrary paths and parameter values can carry secrets.
         host = f"[{host}]" if ":" in host else host
         port = "" if parts.port is None else f":{parts.port}"
         if not re.fullmatch(r"[a-zA-Z0-9.\-:\[\]]+", host):
             return REDACTED
-        suffix = "/[redacted]" if parts.path not in {"", "/"} or parts.query or parts.fragment else parts.path
-        return urlunsplit((parts.scheme, host + port, suffix, "", ""))
+        return urlunsplit((parts.scheme, host + port, _safe_path(parts.path), "", ""))
     except ValueError:
         return REDACTED
 
@@ -40,13 +67,7 @@ def _safe_headers(headers: tuple[Header, ...] | None) -> list[list[str]] | None:
         if not HEADER_TOKEN.fullmatch(name):
             safe.append([REDACTED, REDACTED])
             continue
-        key = name.lower()
-        value = value.strip(" \t")
-        if (key == "content-length" and re.fullmatch(r"[0-9]{1,20}", value)
-                or key == "content-encoding" and value.lower() in SAFE_ENCODINGS):
-            safe.append([name, value])
-        else:
-            safe.append([name, REDACTED])
+        safe.append([name, sanitize(value.strip(" \t")) if name.lower() in VISIBLE_HEADERS else REDACTED])
     return safe
 
 
@@ -57,10 +78,13 @@ def _safe_token(value: str | None) -> str | None:
 
 
 def _safe_body(body: bytes) -> str:
-    try:
-        return sanitize(body.decode("utf-8"))
-    except UnicodeDecodeError:
-        return f"Base64 {b64encode(body).decode('ascii')}"
+    if b"\x00" not in body:
+        try:
+            text = body.decode("utf-8").replace("\r\n", "\n")
+            return "\n".join(sanitize(line) for line in text.split("\n"))
+        except UnicodeDecodeError:
+            pass
+    return f"Base64 {b64encode(body).decode('ascii')}"
 
 
 def _milliseconds(value: float | None) -> float | None:
@@ -165,49 +189,77 @@ def format_acquisition(
     def row(label, value):
         lines.append(f"  {label:<16} {display(value)}")
 
-    lines = []
+    def timing(value):
+        return None if value is None else f"{value:.2f}"
+
     outcome = data["outcome"].capitalize()
-    lines.append(f"\x1b[1m{outcome}\x1b[0m" if color else outcome)
-    row("URL", data["original_url"])
-    response = data["response"]
-    if response is not None:
-        row("Effective URL", response["effective_url"])
-        row("HTTP status", response["status"])
-        row("Retained bytes", response["retained_bytes"])
-        if verbose:
-            row("Response", "complete" if response["complete"] else "incomplete")
+    lines = [f"\x1b[1m{outcome}\x1b[0m" if color else outcome]
+    response = data["response"] or {}
+    blocks = response.get("header_blocks") or []
+    content_type = next((
+        value for block in reversed(blocks) if block["kind"] == "final"
+        for name, value in block["headers"] if name.lower() == "content-type"
+    ), None)
+
+    section("Request")
+    row("Original URL", data["original_url"])
+    row("Effective URL", response.get("effective_url"))
+    row("Method", response.get("method"))
+    if verbose and response:
+        section("Request headers")
+        _format_headers(lines, response["sent_headers"])
+
+    section("Response")
+    row("HTTP status", response.get("status"))
+    row("HTTP version", response.get("http_version"))
+    row("Remote IP", response.get("remote_ip"))
+    row("Content-Type", content_type)
+    tls = response.get("tls")
+    if tls is not None or (data["original_url"].startswith("https:") and not response):
+        row("TLS verification", None if tls is None else tls["verification"])
+    if verbose and response:
+        row("Completion", "complete" if response["complete"] else "incomplete")
+        section("Response headers")
+        for block in blocks:
+            lines.append(f"  {block['kind'].capitalize()} ({display(block['status'])})")
+            _format_headers(lines, block["headers"])
+        if not blocks:
+            _format_headers(lines, response["header_blocks"])
+
+    section("Transfer")
+    row("Retained bytes", response.get("retained_bytes"))
+    row("Redirects", len(data["redirects"]))
+    row("Total (ms)", timing(data["elapsed_ms"]))
     if result.error:
         row("Reason", result.error.message)
     if verbose:
-        section("Acquisition")
         row("Started (UTC)", data["started_at"])
-        row("Elapsed (ms)", data["elapsed_ms"])
         if result.error:
             row("Error code", result.error.code)
             row("Phase", result.error.phase)
-        if response is not None:
+        if response:
             for label, key in (
-                ("Method", "method"), ("Peer IP", "remote_ip"), ("HTTP version", "http_version"),
                 ("Transferred", "transferred_bytes"), ("Decoded", "decoded_bytes"),
                 ("Headers read", "header_bytes_encountered"), ("Headers kept", "header_bytes_retained"),
             ):
                 row(label, response[key])
-            for label, key in (("TLS", "tls"), ("Timings (ms)", "timings")):
-                section(label)
-                info = response[key]
-                if info is None:
-                    lines.append("  unavailable")
+            if tls is not None:
+                section("TLS")
+                row("Protocol", tls["protocol"])
+                row("Cipher", tls["cipher"])
+                fingerprints = tls["certificate_sha256"]
+                if fingerprints:
+                    for fingerprint in fingerprints:
+                        row("SHA-256", fingerprint)
                 else:
-                    for name, value in info.items():
-                        row(name.replace("_", " ").capitalize(), value)
-            section("Request headers")
-            _format_headers(lines, response["sent_headers"])
-            section("Response headers")
-            for block in response["header_blocks"] or []:
-                lines.append(f"  {block['kind'].capitalize()} ({display(block['status'])})")
-                _format_headers(lines, block["headers"])
-            if not response["header_blocks"]:
-                _format_headers(lines, None if response["header_blocks"] is None else [])
+                    row("SHA-256", "none" if fingerprints == [] else None)
+            section("Timings (ms)")
+            timings = response["timings"]
+            if timings is None:
+                lines.append("  unavailable")
+            else:
+                for name, value in timings.items():
+                    row(name.removesuffix("_ms").replace("_", " ").capitalize(), timing(value))
         if data["redirects"]:
             section("Redirects")
             for hop in data["redirects"]:
@@ -220,7 +272,7 @@ def format_acquisition(
                 lines.append(f"  {display(path)} ({display(reason)})")
     if body:
         section("Body")
-        lines.append(display(None if response is None else response["body"]))
+        lines.append(response["body"] if response.get("body") is not None else "unavailable")
     return "\n".join(lines)
 
 
