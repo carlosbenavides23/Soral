@@ -7,9 +7,9 @@ from time import monotonic
 from urllib.parse import urljoin
 
 from . import __version__
-from .acquisition import AcquisitionError, AcquisitionRequest, AcquisitionResult, Exchange, Redirect
+from .acquisition import AcquisitionError, AcquisitionRequest, AcquisitionResult, Exchange, ObservedExchange, Redirect
 from .destination import DestinationError, authorize, parse_destination
-from .http_transport import TransportUnavailable, exchange, load_transport
+from .http_transport import TransportUnavailable, exchange, load_transport, transport_provenance
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 RESERVED_HEADERS = {
@@ -28,6 +28,7 @@ def _locations(response: Exchange) -> list[str]:
 def fetch(
     request: AcquisitionRequest, *, confirm: Callable[[str], bool],
     on_start: Callable[[], None], cancel: Event | None = None, resolver_slots: Semaphore | None = None,
+    capture_history: bool = False,
 ) -> AcquisitionResult:
     started_at = datetime.now(timezone.utc)
     start = monotonic()
@@ -36,11 +37,14 @@ def fetch(
     redirects: list[Redirect] = []
     response = None
     missing = {}
+    history: list[ObservedExchange] = []
+    selected = None
+    producer = None
 
     def finish(error: AcquisitionError | None = None):
         return AcquisitionResult(
             request.original_url, started_at, (monotonic() - start - decision_time) * 1000,
-            response, tuple(redirects), error, missing,
+            response, tuple(redirects), error, missing, tuple(history), selected, producer,
         )
 
     if any(name.lower() in RESERVED_HEADERS or name.lower().startswith("proxy-")
@@ -50,6 +54,9 @@ def fetch(
         c = load_transport()
     except TransportUnavailable:
         return finish(AcquisitionError("transport_unavailable", "setup"))
+
+    if capture_history:
+        producer = transport_provenance(c)
 
     deadline = start + settings.timeout
     body_left = settings.max_body_size
@@ -85,15 +92,20 @@ def fetch(
             )
         except TransportUnavailable:
             return finish(AcquisitionError("transport_unavailable", "setup", hop))
-        if current is not None and (response is None or current.complete or current.has_partial_data):
-            response = current
-            missing = {}
-            if destination.scheme == "http":
-                missing["/response/tls"] = "not_applicable"
-                missing["/response/timings/tls_ms"] = "not_applicable"
-            else:
-                missing["/response/tls/protocol"] = "unsupported"
-                missing["/response/tls/cipher"] = "unsupported"
+        if current is not None:
+            select = response is None or current.complete or current.has_partial_data
+            if capture_history or select:
+                unavailable = (
+                    {"/response/tls": "not_applicable", "/response/timings/tls_ms": "not_applicable"}
+                    if destination.scheme == "http" else
+                    {"/response/tls/protocol": "unsupported", "/response/tls/cipher": "unsupported"}
+                )
+                if select:
+                    response, missing = current, unavailable
+                    if capture_history:
+                        selected = len(history)
+                if capture_history:
+                    history.append(ObservedExchange(hop, current, unavailable))
         if error is not None:
             if proposed is not None and error.code == "blocked_by_policy":
                 redirects[-1] = replace(proposed, decision="blocked", reason="blocked_by_policy")

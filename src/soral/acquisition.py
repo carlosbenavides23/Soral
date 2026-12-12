@@ -132,6 +132,21 @@ class Redirect:
 
 
 @dataclass(frozen=True)
+class ObservedExchange:
+    hop_index: int
+    exchange: Exchange
+    missing: dict[str, MissingReason]
+
+
+@dataclass(frozen=True)
+class TransportProvenance:
+    pycurl: str
+    libcurl: str
+    tls_backend: str | None
+    http_versions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class AcquisitionResult:
     original_url: str
     started_at: datetime
@@ -141,6 +156,10 @@ class AcquisitionResult:
     error: AcquisitionError | None = None
     # Override default reasons using JSON Pointer paths, e.g. /response/tls.
     missing: dict[str, MissingReason] = field(default_factory=dict)
+
+    history: tuple[ObservedExchange, ...] = ()
+    selected_exchange_index: int | None = None
+    producer: TransportProvenance | None = None
 
     @property
     def outcome(self) -> Outcome:

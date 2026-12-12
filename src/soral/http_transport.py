@@ -12,7 +12,7 @@ from time import monotonic
 
 from .acquisition import (
     HEADER_TOKEN, AcquisitionError, AcquisitionRequest, ErrorCode, Exchange, HeaderBlock,
-    Phase, Timings, TLSInfo,
+    Phase, Timings, TLSInfo, TransportProvenance,
 )
 from .destination import Address, Destination, canonical_ip
 
@@ -35,6 +35,12 @@ def load_transport():
     )):
         raise TransportUnavailable
     return pycurl
+
+
+def transport_provenance(c) -> TransportProvenance:
+    info = c.version_info()
+    return TransportProvenance(c.version.split()[0].removeprefix("PycURL/"),
+                               info[1], info[5] or None, ("1.1",))
 
 
 def _target_matches(host: str, port: int, address: Address, expected_port: int) -> bool:

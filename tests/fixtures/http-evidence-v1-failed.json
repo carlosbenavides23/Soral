@@ -1,0 +1,56 @@
+{
+  "kind": "http_evidence",
+  "schema_version": "1",
+  "evidence_id": "3f0be580e1904e2c8d61f937ced335ce",
+  "run_id": "71810248dc7e4f47ad9df7371cbc62ff",
+  "input_index": 0,
+  "completion_index": 0,
+  "saved_at": "2026-12-12T14:05:13+00:00",
+  "producer": {
+    "soral": "fixture",
+    "python": "3.11",
+    "pycurl": null,
+    "libcurl": null,
+    "tls_backend": null,
+    "http_versions": null
+  },
+  "metadata_policy": "full",
+  "request": {
+    "original_url": "https://example.invalid/",
+    "method": "GET",
+    "user_agent": "soral/fixture",
+    "headers": [["X-Example", "synthetic value"]],
+    "settings": {
+      "connect_timeout": 5.0,
+      "timeout": 30.0,
+      "max_body_size": 10485760,
+      "max_header_size": 131072,
+      "max_redirects": 5,
+      "redirect_mode": "never",
+      "allow_private": false,
+      "verify_tls": true
+    }
+  },
+  "acquisition": {
+    "outcome": "failed",
+    "started_at": "2026-12-12T14:05:13+00:00",
+    "elapsed_ms": 0.0,
+    "selected_exchange_index": null,
+    "error": {
+      "code": "transport_unavailable",
+      "message": "HTTP transport is unavailable. A compatible PycURL/libcurl build with destination checks is required.",
+      "phase": "setup",
+      "hop_index": null
+    }
+  },
+  "exchanges": [],
+  "redirects": [],
+  "missing": {
+    "/producer/pycurl": "unavailable",
+    "/producer/libcurl": "unavailable",
+    "/producer/tls_backend": "unavailable",
+    "/producer/http_versions": "unavailable",
+    "/acquisition/selected_exchange_index": "unavailable",
+    "/acquisition/error/hop_index": "unavailable"
+  }
+}
