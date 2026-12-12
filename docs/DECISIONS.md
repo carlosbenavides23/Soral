@@ -1,6 +1,6 @@
 # Soral — Decision log (lightweight ADR)
 
-**Status:** preliminary design decisions subject to approval before implementation.
+Decisions apply according to their recorded status. Implementation requires separate authorization.
 **Format:** `ID`, date, status, decision, rationale, consequences, and alternatives.
 
 ## D-001 — Product name
@@ -18,6 +18,7 @@
 - **Decision:** `0.1.0` collects and inventories HTTP responses; analysis and inferences are deferred to `0.2.0`.
 - **Rationale:** learn empirical coverage first and avoid unsupported classifications.
 - **Consequence:** preserve provenance, coverage, and evidence states from the start.
+- **Current applicability:** the separation remains agreed. D-012 supersedes the release boundaries.
 
 ## D-003 — Traditional CLI, no Rich or TUI
 
@@ -34,7 +35,7 @@
 - **Decision:** PycURL/libcurl behind an adapter, without coding business logic directly against its callbacks.
 - **Rationale:** reuse a mature HTTP/TLS implementation.
 - **Open risk:** validate robust control of connections to effective IPs, compatibility by environment, and redirect handling.
-- **Consequence:** if security cannot be demonstrated in E2, reconsider the adapter in a separate decision.
+- **Consequence:** validate feasibility before committing to PycURL. See D-014 for the validation scope and the response to material limitations.
 
 ## D-005 — Active request warning
 
@@ -49,6 +50,7 @@
 - **Date:** 2026-11-10
 - **Status:** agreed
 - **Decision:** one stage per authorization, prior acceptance criteria, tests and audit, mandatory pause before the next stage.
+- **Current applicability:** D-012 applies the same authorization, testing, and review discipline to work modules.
 - **Rationale:** auditable diffs, early failure detection, and avoiding development of the entire roadmap in a single step.
 
 ## D-007 — Persistent state outside AI context
@@ -66,28 +68,30 @@
 - **Rationale:** decide later which documentation to publish.
 - **Risks:** the folder is not included in clones or CI; `gitignore` does not protect secrets, encrypt, or back up; it requires a separate private backup. Nothing sensitive should go into Git, logs, or agent output.
 
+> Historical record. The current repository tracks `AGENTS.md` and `docs/`. This roadmap update does not change documentation tracking or repository visibility.
+
 ## D-009 — Operational defaults
 
 - **Date:** 2026-11-10
-- **Status:** proposed; verify in E2
+- **Status:** historical proposal. D-013 and D-014 govern the overlapping decisions.
 - **Provisional decision:** HTTP(S), GET by default, redirects not followed, verified TLS, 10 s per request, no automatic retries, 5 concurrent in batches, secondary resources only with opt-in.
 - **Rationale:** security and predictable behavior.
-- **Pending:** validate final limits and their semantics through tests.
+- **Current applicability:** the earlier timeout and concurrency figures do not establish current defaults. Secondary resource retrieval remains open.
 
 ## D-010 — Minimal dependencies
 
 - **Date:** 2026-11-10
-- **Status:** proposed; verify in E1/E3
+- **Status:** proposed, subject to review of the offline foundation and verification in the applicable modules
 - **Provisional decision:** Python 3.11+, stdlib `argparse`/`tomllib`/`html.parser` and PycURL for transport.
 - **Rationale:** avoid adding libraries when the stdlib suffices for the current scope.
 - **Alternative:** evaluate an additional HTML parser if fixtures show significant limitations.
 
 ## Upcoming decisions
 
-- Define exit codes and JSON schema v1.
+- Review the offline result contract and define the acquisition schema using D-014.
 - Define exact semantics of `--save`, `--output`, and partial files.
-- Define conditions that allow access to local laboratory targets.
-- Confirm minimum PycURL/libcurl version and tested platforms.
+- Define the exact address classification and enforcement mechanism for the approved private and local destination policy.
+- Confirm minimum PycURL/libcurl capabilities and validate the platform targets in D-014.
 
 ## Template for new decisions
 
@@ -102,8 +106,95 @@
 - **Approval / reference:**
 ```
 
-## D-011 — Initial E1 contract
+## D-011 — Initial offline foundation contract
 - **Date:** 2026-11-10
 - **Status:** proposed; pending user audit.
 - **Decision:** schema version `1`; initial per-target result with `target`, optional typed `error` (`code`, `message`), and `schema_version`. Process codes 0 success, 1 reserved general failure, 2 usage/configuration, and 3 reserved partial success. Configuration supports boolean `warning`; JSONL emits one object per line.
 - **Consequences:** network results do not yet exist; extending or changing the contract requires review and version control. Configuration must be stored in a trusted directory; concurrent writes may lose changes.
+
+## D-012 — Development organized by work modules
+
+- **Date:** 2026-12-12
+- **Status:** agreed
+- **Decision:** develop in this order: HTTP Acquisition, Information and Evidence Storage, Analysis, Experimentation and Calibration, User Experience, and Distribution.
+- **Consequences:** modules have functional objectives and may be revisited based on experimentation. The roadmap sets no predefined release boundaries or deadlines. Security, correctness, appropriate testing, progress records, and decision records remain part of each module. Earlier modules must provide basic usability.
+- **Approval:** the project owner approved the development strategy. Starting a module requires explicit authorization. The existing offline foundation remains implemented and `awaiting_review`.
+- **Supersedes:** the release scheduling in D-002 and the stage terminology in D-006. The underlying separation of responsibilities and review requirements remain in effect.
+
+## D-013 — HTTP connection policies
+
+- **Date:** 2026-12-12
+- **Status:** agreed
+- **Approval:** the project owner explicitly approved the policies below. Other acquisition decisions remain open.
+- **Redirects:** interactive execution asks whether to follow each redirect. The default answer is no. `--follow` enables automatic following without prompts. Non-interactive execution without `--follow` does not follow redirects. The default maximum is five redirects. `--max-redirects` changes that limit. Security policies apply to every redirect.
+- **Private and local destinations:** block by default. `--allow-private` explicitly permits these destinations. A blocked connection must explain the reason and how to permit access explicitly. This option leaves unrelated security protections in effect.
+- **TLS verification:** verify certificates by default and explain verification failures. `--insecure` explicitly disables certificate verification and must produce a security warning. Do not offer interactive confirmation to disable verification.
+- **Supersedes:** conflicting redirect and TLS defaults in D-009 and earlier proposals concerning access to private and local destinations.
+
+## D-014 — HTTP Acquisition requirements
+
+- **Date:** 2026-12-12
+- **Status:** agreed. The initial limit values are provisional and may be adjusted during Experimentation and Calibration.
+- **Approval:** approved for the design of HTTP Acquisition. D-013 continues to govern redirects, private and local destinations, TLS verification, and explicit security overrides. Implementation requires separate authorization.
+
+### Requests and implicit behavior
+
+- Support GET, HEAD, and OPTIONS initially. Default to GET and select the method with `--method`. Add methods when concrete requirements justify them.
+- Identify Soral by name and version in the default User-Agent. Support `--user-agent` and custom request headers via `--header`, subject to security policy.
+- Restrict requests and redirect destinations to HTTP and HTTPS. Exclude proxies inherited from the environment and defer explicit proxy support until justified. Avoid automatic credential loading from system configuration or `.netrc`, cookie session persistence across independent requests, and automatic retries after failures.
+
+### Transfer limits and acquisition information
+
+| Limit | Initial default | CLI option |
+| --- | ---: | --- |
+| Connection timeout | 5 seconds | `--connect-timeout` |
+| Transfer timeout | 30 seconds | `--timeout` |
+| Response body size | 10 MiB | `--max-body-size` |
+| Accumulated response headers size | 128 KiB | `--max-header-size` |
+
+All limits are configurable. Preserve information already received when a transfer is interrupted or reaches a limit. Mark the response as incomplete and retain the reason for interruption.
+
+Collect the following when applicable and available:
+
+- Original and final URLs, HTTP request method, request headers actually sent, and effective remote IP address.
+- HTTP status code and protocol version, response headers and body, and redirect chain.
+- TLS and certificate information, connection and transfer timings, received data size, and acquisition timestamp.
+- Transfer completion status and associated errors.
+
+Distinguish information collected internally from information shown to the user. The exact data contract remains open.
+
+### Output and Unix interoperability
+
+- Show a concise, organized summary by default. Use consistent ordering, readable alignment, English labels, restrained styling, and clear sections. Avoid ASCII banners, excessive decoration, and unnecessary presentation dependencies.
+- `--verbose` shows extended acquisition information, including headers and redirects. `--body` displays the received body. `--format json` and `--format jsonl` provide machine-readable output.
+- Reserve stdout for results and send diagnostics, warnings, and prompts to stderr. Enable color automatically where appropriate for an interactive terminal, disable it on redirected or piped output, and respect `NO_COLOR`. Keep JSON and JSONL free of decoration and unrelated messages.
+- Sanitize untrusted content displayed in the terminal. Keep non-interactive execution free of confirmation prompts. Support composition with standard Unix tools.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Successful operation |
+| `1` | Operational failure or security policy rejection |
+| `2` | Invalid arguments or configuration |
+| `3` | Partial result |
+
+Complete HTTP responses such as 404 or 500 are valid acquisition results. Put detailed failure reasons in structured results.
+
+### Delivery order and platforms
+
+Implement individual URL acquisition, validate it, then add batch processing and concurrency within HTTP Acquisition. Introduce concurrency infrastructure when that work begins.
+
+Linux is the primary platform, Windows is secondary, and macOS compatibility is for future validation. Fedora is the initial development and validation environment. Maintain portability where practical by avoiding unnecessary distribution-specific dependencies, external commands, shell assumptions, and separate OS implementations. Explain incompatible PycURL/libcurl environments in diagnostics.
+
+### Testing and transport feasibility
+
+Use controlled local HTTP and HTTPS servers as the primary basis for testing. Cover successful and unsuccessful HTTP statuses, redirect chains and loops, invalid certificates, slow responses, transfer size limits, interruptions, and destination security policies. Controlled tests must prevent unintended external connections, including from native libraries. Real network tests require explicit authorization and must be selective. Keep verification proportional to change and risk. Extended stability and resource consumption experiments belong to Experimentation and Calibration.
+
+Before committing to PycURL, perform a small, controlled feasibility validation limited to the approved requirements. Check effective destination control and protection against DNS resolution bypasses, transfer limit enforcement, recovery of partial response information, availability of TLS information and connection timings, and individual redirect control. Report material limitations and evaluate alternatives before proceeding with implementation.
+
+### Open implementation questions
+
+- Effective destination validation, address classification, and native network isolation for controlled tests.
+- Timeout and size accounting across redirects, including which header blocks count toward the accumulated limit. Transfer byte representation and accounting.
+- Exact acquisition data contract and schema, handling of sensitive information, and the representation of binary or partial bodies when `--body` is combined with structured output.
+- Criteria for interactive execution, exit code precedence when a failed transfer returns partial data, and detailed batch behavior.
+- Minimum supported PycURL/libcurl capabilities and the final transport choice.

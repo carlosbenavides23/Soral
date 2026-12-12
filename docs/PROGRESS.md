@@ -1,52 +1,36 @@
 # Soral — Persistent progress
 
-**Last updated:** 2026-11-10
-**Target version:** `v0.1.0`
-**Overall status:** E1 implemented and `awaiting_review`; no stages approved.
-**Active stage:** E1 — `awaiting_review`.
-**Last approved stage:** none.
-**Verified HEAD / commit:** `d3ff932f45856b52d6d5639237c98002b4af2fe0` on `main`, synchronized with `origin/main`.
+**Last updated:** 2026-12-12
+**Offline foundation:** implemented and `awaiting_review`. User approval is pending.
+**Active work module:** none authorized.
+**Verified HEAD:** `4737d1a` on `main`, matching the local `origin/main` reference.
 
-## Current summary
+## Current status
 
-- Chosen name: **Soral**. Previous working name: `hreq` (do not use it in the new CLI).
-- Product: active HTTP CLI, static inventory of web components, without TUI or Rich.
-- Planned transport: PycURL/libcurl. Python 3.11+.
-- `v0.1.0` acquires and structures evidence; `v0.2.0` will be reserved for analysis after actual coverage is known.
-- Private documentation under `internal-docs/` proposed; root bootstrap rules under `AGENTS.md`.
-- Pending: review and approval of these documents; **do not start E1 without explicit authorization**.
+| Work module | Status |
+| --- | --- |
+| HTTP Acquisition | `pending` |
+| Information and Evidence Storage | `pending` |
+| Analysis | `pending` |
+| Experimentation and Calibration | `pending` |
+| User Experience | `pending` |
+| Distribution | `pending` |
 
-## Session log
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The transport choice and acquisition contracts remain open.
 
-### 2026-11-10 — Initial specification created
+## Next steps
 
-**Type:** documentation.
-**Work:** drafted `ARCHITECTURE.md`, `ROADMAP.md`, `AGENTS.md`, `PROGRESS.md`, `DECISIONS.md`, and a root bootstrap `AGENTS.md`.
-**Code tests:** none: no Soral code implemented.
-**Document validation:** awaiting user review.
-**Open decisions:** check the concrete feasibility of effective IP control with PycURL/libcurl; adjust size/timeout/concurrency parameters with tests; confirm Termux compatibility.
-
-## Status by stage
-
-| Stage | Status | Implementation | Tests | Audit | User approval |
-| --- | --- | --- | --- | --- | --- |
-| E1 — CLI and contracts | `awaiting_review` | implemented | 4 tests OK | pending | no |
-| E2 — Secure HTTP | `pending` | not started | not run | pending | no |
-| E3 — HTML inventory | `pending` | not started | not run | pending | no |
-| E4 — Evidence and offline | `pending` | not started | not run | pending | no |
-| E5 — Batches and release | `pending` | not started | not run | pending | no |
-
-## Blockers and open questions
-
-1. **Connection IP/DNS:** design a demonstrable way to enforce IP policies before connections, including DNS changes and redirects.
-2. **PycURL availability:** validate installation by platform and libcurl versions without assuming Termux compatibility.
-3. **JSON schema:** specify names and structure in E1 and freeze fixtures before E2.
-4. **Internal directory format:** the Git-ignored folder requires a private backup independent of the repository.
+1. Resolve relevant outstanding findings from the offline foundation review.
+2. Obtain user approval of the foundation.
+3. Perform the focused PycURL feasibility validation.
+4. Define HTTP acquisition contracts.
+5. Plan implementation.
+6. Obtain explicit user authorization before starting implementation.
 
 ## Mandatory template for new entries
 
 ```markdown
-### YYYY-MM-DD — [Stage] [Summary]
+### YYYY-MM-DD — [Work module] [Summary]
 **Session / owner:**
 **User authorization:**
 **Previous -> new status:**
@@ -64,6 +48,39 @@
 ## Integrity rule
 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
+
+## Session log
+
+### 2026-12-12 — HTTP Acquisition design decisions consolidated
+
+**Authorization:** document the approved HTTP Acquisition requirements and preserve the existing connection policies.
+**Status:** the offline foundation remains `awaiting_review`. All work modules remain `pending`.
+**HEAD:** `4737d1a`.
+**Files:** `AGENTS.md`, `README.md`, and all four documents under `docs/`.
+**Decision:** D-014 records the initial requirements, including provisional transfer defaults and the focused validation required before committing to PycURL.
+**Verification:** reviewed the documentation diff and cross-references. Application tests, network requests, and feasibility validation were outside this documentation task.
+**Next permitted action:** address relevant foundation review findings before seeking foundation approval.
+
+### 2026-12-12 — Roadmap reorganized by work module
+
+**Authorization:** documentation update for the owner-approved roadmap and connection policies.
+**Status:** the offline foundation remains `awaiting_review`. All work modules remain `pending`.
+**HEAD:** `4737d1a`.
+**Files:** `AGENTS.md`, `README.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, and `docs/PROGRESS.md`.
+**Verification:** documentation diff and cross-reference review. Application tests were not run because this update changes documentation only.
+**Next permitted action:** review the offline foundation or discuss pending acquisition decisions. Implementation of HTTP Acquisition requires explicit user authorization.
+
+## Historical records
+
+The entries below describe the previous roadmap and repository state at the time they were recorded.
+
+### 2026-11-10 — Initial specification created
+
+**Type:** documentation.
+**Work:** drafted `ARCHITECTURE.md`, `ROADMAP.md`, `AGENTS.md`, `PROGRESS.md`, `DECISIONS.md`, and a root bootstrap `AGENTS.md`.
+**Code tests:** none: no Soral code implemented.
+**Document validation:** awaiting user review.
+**Open decisions:** check the concrete feasibility of effective IP control with PycURL/libcurl; adjust size/timeout/concurrency parameters with tests; confirm Termux compatibility.
 
 ### 2026-11-10 — E1 started
 **Authorization:** current request; E1 only. **Status:** `in_progress`. No stage approved.

@@ -1,29 +1,29 @@
 # Soral — Internal agent instructions
 
-This document is private and operational. It applies when authorized by the user and explicitly read by the agent from the repository root (see `../AGENTS.md`).
+These operating instructions apply when the user authorizes the work and the agent reads this file from the repository root.
 
 ## Before any work
 
 1. Read `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md`.
 2. Inspect the actual Git status, files, and tests; **do not** assume a progress claim is true without checking it.
-3. Identify the latest `approved` stage and the stage **expressly authorized** in the current request.
+3. Identify the latest `approved` work module and the module **expressly authorized** in the current request.
 4. If the user asks only for planning, auditing, documentation, or explanation, **do not implement code**.
 5. Before editing, briefly describe the scope, risks, and planned validation.
 
 ## Authorization and limits
 
-- Implement **one roadmap stage per request**, limited to what is required. An instruction for E2 never authorizes E3.
+- Work within the scope explicitly authorized for one module. Starting another module or revisiting one outside that scope requires separate user approval.
 - Do not change `awaiting_review` to `approved`; that transition belongs to the user.
 - Do not mix audits with unsolicited fixes: in audit mode, report findings and proposals; do not modify code without explicit authorization.
 - Do not install new dependencies, publish packages, deploy, create releases, force push, or modify protected branches without authorization.
-- Do not make requests to third-party external domains during tests; use a local server and fixtures.
-- Do not add JavaScript execution, a browser/headless browser, form interaction, or defense evasion in v0.1.0.
+- Use local servers and fixtures for controlled tests and prevent unintended external connections, including from native libraries. Real network tests must be explicit, selective, and authorized.
+- JavaScript execution, browser automation, form interaction, and defense evasion are outside the current roadmap.
 - Document a proposed architectural change in `DECISIONS.md` as `proposed`; do not treat it as approved.
 
 ## Security (high priority)
 
-- Soral **sends real HTTP requests**. The runtime warning must be brief, disableable, visible only for active commands, and sent to stderr.
-- Maintain HTTP(S) protocols, verified TLS, and explicit host/IP/redirect restrictions. Do not accidentally allow access to special IP addresses.
+- Future active commands will **send real HTTP requests**. The runtime warning must be brief, disableable, visible only for active commands, and sent to stderr.
+- Follow the approved redirect, private destination, and TLS policies in `docs/DECISIONS.md`. Apply security policies at each redirect and retain unrelated protections when an explicit option changes a default.
 - Never rely on DNS alone before connecting; ensure the effective connection destination is controlled to prevent rebinding and redirects to internal IPs. If the library cannot guarantee this, report a blocker.
 - Enforce limits while streaming data, not only against `Content-Length`.
 - Do not print sensitive cookie, token, or credential values in ordinary reports; escape untrusted content before displaying it.
@@ -32,12 +32,12 @@ This document is private and operational. It applies when authorized by the user
 
 ## Implementation standards
 
-- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl for transport. No Rich or TUI.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the transport candidate, subject to the feasibility validation in D-014. No Rich or TUI.
 - Separate transport, network policy, static extraction, evidence, and presentation.
 - Prefer small, clear solutions with explicit errors and typing where it improves understanding.
-- `stdout` is for data, `stderr` for diagnostics; JSON/JSONL must always be parseable; no ANSI if stdout is not a TTY.
+- Follow the Unix output rules in D-014 for stream separation, terminal color, prompts, and machine-readable output.
 - Do not silently change public formats/contracts; version the schema and record the decision.
-- Keep commits small and coherent within the stage, without unrelated refactors.
+- Keep commits small and coherent within the module, without unrelated refactors.
 - English is the official language for project documentation and agent instructions.
 
 ## Tests, verification, and auditing
@@ -52,19 +52,19 @@ This document is private and operational. It applies when authorized by the user
 
 Update `docs/PROGRESS.md` at the end of each session with changes or when blocked, including:
 
-- Stage and status (`in_progress`, `awaiting_review`, etc.), **without self-approval**.
+- Work module and status (`in_progress`, `awaiting_review`, etc.), **without self-approval**.
 - A concrete summary of changes, file paths, and the last observed commit/HEAD.
 - Tests run, commands and results; pending tests.
 - Security findings and unresolved limitations.
-- The next permitted step **within the authorized stage** or a review request.
+- The next permitted step **within the authorized module** or a review request.
 - A brief educational note: new technical concepts and how to verify them.
 
 Update `DECISIONS.md` if a new decision arises and `ROADMAP.md` only to reflect authorized statuses (without changing milestones or requirements for convenience).
 
-## At the end of a stage
+## At the end of a work module
 
-Summarize the deliverable, tests run, outstanding risks, modified files, `awaiting_review` status, and request for an audit. **Stop.** Do not start or prepare code for the next stage.
+Summarize the deliverable, tests run, outstanding risks, modified files, `awaiting_review` status, and request for an audit. **Stop.** Do not start or prepare code for the next module.
 
 ## Context recovery
 
-In a new session, reread the four documents and compare them with the repository. If private documentation is missing, point it out; **do not reconstruct supposed decisions based only on model memory**. If a stage's status is uncertain, ask the user to confirm authorization before editing code.
+In a new session, reread the four documents and compare them with the repository. If project documentation is missing, point it out; **do not reconstruct supposed decisions based only on model memory**. If a module's status is uncertain, ask the user to confirm authorization before editing code.

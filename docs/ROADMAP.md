@@ -1,119 +1,30 @@
-# Soral — Controlled roadmap
+# Soral — Development roadmap
 
-**Status:** plan for review. **Immediate goal:** `v0.1.0` (acquisition and inventory, no phishing analysis).
-**Policy:** exactly **one user-authorized stage at a time**. An implemented stage is NOT equivalent to an approved stage.
+Development follows the functional work modules below in order. Modules may be revisited when experimentation reveals limitations. The roadmap sets no deadlines or release boundaries.
 
-## 1. State machine
+The existing offline CLI foundation is implemented and remains `awaiting_review`. See [PROGRESS.md](PROGRESS.md) for its implementation and review history.
+
+## Work modules
+
+1. **HTTP Acquisition** — Implement HTTP requests, connection policies, redirects, TLS verification, transfer limits, and error handling. The approved connection policies are recorded in [DECISIONS.md](DECISIONS.md#d-013--http-connection-policies). Follow the [approved acquisition requirements](DECISIONS.md#d-014--http-acquisition-requirements). Validate transport feasibility before committing to PycURL. Acquire an individual URL first, validate individual acquisition, then add batch processing and concurrency within this module.
+2. **Information and Evidence Storage** — Preserve acquired responses, resources, metadata, and integrity information. Support offline verification and reuse of evidence.
+3. **Analysis** — Extract and analyze relevant information from acquired web content and resources. Keep observations traceable to the evidence they came from and distinguish them from inferences.
+4. **Experimentation and Calibration** — Evaluate analysis with controlled and real-world cases, identify limitations, measure results, and improve the analysis iteratively. Findings may lead to revisiting earlier modules.
+5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
+6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
+
+All six modules are `pending`. Approval of the roadmap and acquisition design does not authorize implementation of HTTP Acquisition.
+
+## Authorization and review
+
+Only the project owner can authorize work on a new module or move a module to `approved`. Authorization applies to the agreed work in that module. Revisiting a module outside the current authorization also requires explicit approval.
 
 `pending -> authorized -> in_progress -> implemented -> tested -> awaiting_review -> approved`
 
-Alternative branches: `blocked`, `changes_requested`, `rejected`. Only the user changes a stage to `authorized` and `approved` by explicit instruction. Codex may mark stages up to `awaiting_review`; it does **not** interpret an earlier message or automatic completion as permission to continue.
+Other possible states are `blocked`, `changes_requested`, and `rejected`. When work reaches `awaiting_review`, stop and request review.
 
-## 2. Mandatory exit gate per stage
+Security, correctness, and relevant testing are part of every module. Check both expected behavior and error cases. Controlled tests use local servers and fixtures. Real network tests require explicit authorization and must be selective. Extended stability and resource consumption experiments belong to Experimentation and Calibration.
 
-To close a stage as `awaiting_review`, the agent must:
+Review the diff, affected contracts, and test results before requesting approval. Record exact checks and their results, note unverified behavior, and update [PROGRESS.md](PROGRESS.md) and [DECISIONS.md](DECISIONS.md) as applicable. Critical and high findings block approval until addressed and reviewed again. If a critical decision is unresolved, record the blocker and present the alternatives before proceeding with the affected work.
 
-1. Deliver an executable increment limited to the authorized goal.
-2. Run relevant tests; document exact commands, results, and environmental constraints.
-3. Check errors and hostile inputs, not only the happy path.
-4. Update `PROGRESS.md` (including changed files, commit/HEAD, blockers, tests, and next action).
-5. Record decisions or contract changes in `DECISIONS.md`; do not self-approve substantive changes.
-6. Report what was **not** tested and why; never report tests not run as passed.
-7. Stop before the next stage. Do not automatically create a merge or release.
-
-Audits may have a separate session/order and must review only the stage scope and relevant dependencies. Critical/high findings block approval until fixed and reaudited.
-
-## 3. v0.1.0 stages
-
-### E1 — CLI foundation and data contracts
-
-**Status:** `awaiting_review`
-**Goal:** an installable skeleton with verifiable options and formats; zero network requests.
-
-**Implement:**
-- Python package `soral` and `soral` entry point.
-- `argparse` + TOML configuration (`tomllib`), precedence CLI > config > defaults.
-- `--help`, `version`, `config show/set`, `--format text|json|jsonl` flag where applicable.
-- Short warning message on stderr for future network commands, persistence of `warning=false`.
-- Initial schemas `schema_version`, per-target results, typed error and schema version.
-- Sanitization of text from untrusted data and exit code conventions.
-- Tests for parsing, configuration, JSON/JSONL output, stderr and ANSI sequences.
-
-**Acceptance criteria:** local installation works; consistent help; valid JSON and JSONL without contamination; configuration persists safely; no test command makes external requests; documentation reflects actual behavior.
-
-**Do not implement:** PycURL, real networking, HTML parser, phishing analysis.
-
-### E2 — Secure HTTP engine + basic commands
-
-**Status:** `pending`
-**Goal:** verifiable and secure HTTP/HTTPS transport before inventory.
-
-**Implement:**
-- PycURL/libcurl adapter for GET and HEAD, with buffer, callback, exception, and resource management.
-- Allowed protocol control, URL validation, special destinations/IPs, DNS, and redirects.
-- Timeout, streaming byte limit, TLS verification, available measurements, response, and typed errors.
-- `check`, `headers`, and `fetch` commands (without secondary resources), with text/json formats.
-- Local test HTTP and fixtures for 200/403/404, redirects, restricted IPs, repeated headers, timeout, false `Content-Length`, large body, interruptions, and TLS.
-
-**Acceptance criteria:** no forbidden destination is connected to through normal paths or redirects; output distinguishes HTTP responses from transport errors; downloads exceeding the limit are aborted; safe handling of files and URLs; automated regressions pass. If effective IP validation is not robust, stop and escalate the decision instead of declaring E2 complete.
-
-**Do not implement:** HTML inventory, Multi concurrency, crawling, analysis.
-
-### E3 — Static page inventory
-
-**Status:** `pending`
-**Goal:** `scan URL` returns a reliable inventory of what was observed in HTML **without downloading secondary resources**.
-
-**Implement:**
-- Extraction of title, metadata, external/inline scripts, CSS, forms and controls, links, images, iframes, and other declared resources.
-- Relative URL resolution using the effective base URL and `base href`, without treating references as connections.
-- States `referenced`, `observed_in_response`, `unavailable`, and finding provenance.
-- Support for malformed HTML, documented encodings, fragments, and SPA-like pages.
-- `text/json` output; fixtures with expected results per component.
-
-**Acceptance criteria:** deterministic inventory on fixtures; inline scripts do not appear as downloaded files; no form is submitted; default `scan` request count is one (unless redirects were explicitly enabled); no JavaScript execution is claimed.
-
-**Do not implement:** risk analysis, automatic dependency downloading, interpretation of JS behavior.
-
-### E4 — Resource acquisition + offline persistence
-
-**Status:** `pending`
-**Goal:** preserve HTML and selected resources with provenance and hashes.
-
-**Implement:**
-- Explicit `--fetch-resources`, per-file/target limits, and allowed resource types; do not follow navigation links.
-- `--save` with `manifest.json`, artifacts, and SHA-256 hashes; versioned schema.
-- Safe name and path handling; atomic or exclusive writes; default redaction of sensitive data.
-- Offline reading and verification of a saved inventory; reproducibility without traffic.
-- Tests for duplicate references, partial failures, limits, cross-origin resources, paths, and symlinks.
-
-**Acceptance criteria:** hashes match saved bytes; truncated artifacts are identified; offline mode uses no network; a partial failure does not corrupt evidence; extra resources are not requested unless enabled.
-
-**Do not implement:** threat correlation or classification.
-
-### E5 — Batches, concurrency, hardening, and release candidate
-
-**Status:** `pending`
-**Goal:** run repeatable inventories at moderate scale in a controlled way.
-
-**Implement:**
-- `-f urls.txt`, documented validation/deduplication, `--format jsonl`, and partial success per target.
-- libcurl Multi adapter; maximum concurrency and rate; cancellation, Ctrl+C handling, and cleanup.
-- Tests for redirected output, result order/documentation of order, memory/load, and isolated failures.
-- Packaging verification, usage documentation, and independent security audit.
-
-**Acceptance criteria:** configured limits are not exceeded; a batch with failures retains other results; JSONL is parseable line by line; reproducible offline tests; all critical/high findings resolved; manual review and user approval.
-
-**Do not implement:** v0.2.0 or opportunistically added features.
-
-## 4. Audit policy
-
-At the end of each stage: (a) review the diff against the previous approved state; (b) review input/output contracts; (c) check negative tests; (d) run manual validation commands; (e) create a findings list; (f) fix within the same stage if changes are approved; (g) repeat tests and request another review. The auditing agent must attempt to refute guarantees, not merely list successes. Do not rely solely on the implementer's report.
-
-## 5. Possible v0.2.0 (NOT authorized)
-
-With empirical v0.1.0 data: research coverage and errors, specify rules, static JS analysis, correlation among resources/hashes and reports, distinguishing observed fact from inference. Design only after reviewing real cases and false positives.
-
-## 6. Scope control
-
-If implementation encounters an unresolved critical decision: **record the blocker, propose alternatives, explain risks, and stop the affected work**. Independent activities within the authorized stage may continue; do not silently invent a policy.
+Keep the design as simple as the functional goal allows.
