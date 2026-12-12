@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-12
 **Offline foundation:** implemented and `awaiting_review`. User approval is pending.
 **Active work module:** none authorized.
-**Verified HEAD:** `4737d1a` on `main`, matching the local `origin/main` reference.
+**Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
 
@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-1. Resolve relevant outstanding findings from the offline foundation review.
+1. Review the completed corrections for H05, H06, H07, H09, and H10. H08 remains deferred until `contracts.py` grows enough to justify a split.
 2. Obtain user approval of the foundation.
 3. Perform the focused PycURL feasibility validation.
 4. Define HTTP acquisition contracts.
@@ -50,6 +50,18 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — Offline foundation review corrections
+
+**Authorization:** resolve the outstanding offline foundation findings and prepare the foundation for approval.
+**Status:** the foundation remains `awaiting_review`. All work modules remain `pending`.
+**HEAD before corrections:** `bed0604` records the roadmap and acquisition documentation separately.
+**Files:** `pyproject.toml`, `src/soral/cli.py`, `src/soral/config.py`, `tests/test_cli.py`, `README.md`, `docs/DECISIONS.md`, and `docs/PROGRESS.md`.
+**Corrections:** H05 sanitizes argument errors. H06 applies the same symlink checks to reads and writes. H07 uses `soral.__version__` for packaging and CLI output. H09 caps configuration input at 16 KiB. H10 applies D-014 to offline exit codes. See D-015.
+**Verification:** `PYTHONPATH=src python3 -m unittest discover -s tests -v` passed all 9 tests on Linux with Python 3.15.2. A temporary wheel built offline with `setuptools.build_meta.build_wheel(".")` using setuptools 83.0.0 matched the distribution metadata, package version, and `python3 -m soral --version` at `0.1.0.dev1`. `git diff --check` passed.
+**Limitations:** platform and interpreter combinations outside this environment were not tested. Symlink checks assume a trusted directory and do not secure concurrent path changes. Concurrent writers may overwrite one another.
+**Deferred:** H08 until code growth warrants a split. No HTTP Acquisition work or PycURL feasibility experiments were performed.
+**Next permitted action:** user review and explicit foundation approval.
 
 ### 2026-12-12 — HTTP Acquisition design decisions consolidated
 

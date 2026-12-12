@@ -1,13 +1,17 @@
 import argparse
 import sys
-import tomllib
 from . import __version__
 from .config import config_path, load, save
 from .contracts import render, sanitize
 
-# Exit codes: success 0, operational error 1, usage/config error 2, partial 3.
+class SoralArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(sanitize(message))
+
+
+# Exit code 3 is reserved until commands can produce partial results.
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="soral", description="Experimental offline Soral foundation; no HTTP commands yet.")
+    parser = SoralArgumentParser(prog="soral", description="Experimental offline Soral foundation; no HTTP commands yet.")
     parser.add_argument("--version", action="version", version=f"soral {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     version = sub.add_parser("version", help="show version")
@@ -32,7 +36,10 @@ def main(argv=None):
             data = load(path)
             data[args.key] = args.value == "true"
             save(path, data)
-    except (OSError, ValueError, tomllib.TOMLDecodeError) as exc:
+    except ValueError as exc:
         print(f"soral: {sanitize(str(exc))}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"soral: {sanitize(str(exc))}", file=sys.stderr)
+        return 1
     return 0

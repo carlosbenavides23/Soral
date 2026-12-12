@@ -112,6 +112,8 @@ Decisions apply according to their recorded status. Implementation requires sepa
 - **Decision:** schema version `1`; initial per-target result with `target`, optional typed `error` (`code`, `message`), and `schema_version`. Process codes 0 success, 1 reserved general failure, 2 usage/configuration, and 3 reserved partial success. Configuration supports boolean `warning`; JSONL emits one object per line.
 - **Consequences:** network results do not yet exist; extending or changing the contract requires review and version control. Configuration must be stored in a trusted directory; concurrent writes may lose changes.
 
+- **Current applicability:** D-014 defines the current exit code meanings. D-015 records their application to the offline foundation.
+
 ## D-012 — Development organized by work modules
 
 - **Date:** 2026-12-12
@@ -198,3 +200,11 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - Exact acquisition data contract and schema, handling of sensitive information, and the representation of binary or partial bodies when `--body` is combined with structured output.
 - Criteria for interactive execution, exit code precedence when a failed transfer returns partial data, and detailed batch behavior.
 - Minimum supported PycURL/libcurl capabilities and the final transport choice.
+
+## D-015 — Offline foundation review corrections
+
+- **Date:** 2026-12-12
+- **Status:** proposed for foundation approval. The corrections are implemented and awaiting review.
+- **Configuration:** limit reads to 16 KiB of UTF-8 TOML. Apply the same file and immediate-parent symlink checks on reads and writes. The trusted-directory assumption and atomic replacement remain in effect.
+- **Diagnostics and exit codes:** sanitize parser errors before formatting. Following D-014, return `1` for I/O failures and symlink policy rejections and `2` for invalid arguments or configuration. Code `3` is reserved for partial results.
+- **Version:** derive build metadata from `soral.__version__`, the same value reported by the CLI.
