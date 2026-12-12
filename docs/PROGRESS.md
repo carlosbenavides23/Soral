@@ -1,7 +1,7 @@
 # Soral — Persistent progress
 
 **Last updated:** 2026-12-12
-**Offline foundation:** implemented and `awaiting_review`. User approval is pending.
+**Offline foundation:** `approved` at `af26914` by the project owner.
 **Active work module:** none authorized.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
@@ -20,12 +20,10 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-1. Review the completed corrections for H05, H06, H07, H09, and H10. H08 remains deferred until `contracts.py` grows enough to justify a split.
-2. Obtain user approval of the foundation.
-3. Perform the focused PycURL feasibility validation.
-4. Define HTTP acquisition contracts.
-5. Plan implementation.
-6. Obtain explicit user authorization before starting implementation.
+1. Conduct the authorized preparatory PycURL feasibility investigation.
+2. Define HTTP acquisition contracts.
+3. Plan implementation.
+4. Obtain explicit user authorization before starting implementation.
 
 ## Mandatory template for new entries
 
@@ -50,6 +48,12 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — Offline foundation approved
+
+The owner explicitly approved `af26914` including H05, H06, H07, H09 and H10. The foundation moved from `awaiting_review` to `approved`. H08 remains deferred until code growth warrants a split. The limitations recorded below still apply. Only preparatory feasibility work is authorized. HTTP Acquisition remains `pending`.
+
+Updated README, roadmap, architecture, decisions and progress. Reviewed the documentation diff against `af26914` and retained the previous test results.
 
 ### 2026-12-12 — Offline foundation review corrections
 

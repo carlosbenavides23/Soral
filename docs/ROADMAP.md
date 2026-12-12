@@ -2,7 +2,7 @@
 
 Development follows the functional work modules below in order. Modules may be revisited when experimentation reveals limitations. The roadmap sets no deadlines or release boundaries.
 
-The existing offline CLI foundation is implemented and remains `awaiting_review`. See [PROGRESS.md](PROGRESS.md) for its implementation and review history.
+The existing offline CLI foundation is `approved` at `af26914`. Preparatory feasibility work has separate authorization. See [PROGRESS.md](PROGRESS.md) for its implementation and review history.
 
 ## Work modules
 

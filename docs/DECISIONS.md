@@ -88,7 +88,7 @@ Decisions apply according to their recorded status. Implementation requires sepa
 
 ## Upcoming decisions
 
-- Review the offline result contract and define the acquisition schema using D-014.
+- Define the acquisition schema using D-014.
 - Define exact semantics of `--save`, `--output`, and partial files.
 - Define the exact address classification and enforcement mechanism for the approved private and local destination policy.
 - Confirm minimum PycURL/libcurl capabilities and validate the platform targets in D-014.
@@ -108,7 +108,7 @@ Decisions apply according to their recorded status. Implementation requires sepa
 
 ## D-011 — Initial offline foundation contract
 - **Date:** 2026-11-10
-- **Status:** proposed; pending user audit.
+- **Status:** approved for the offline foundation on 2026-12-12, subject to the exit code updates in D-014 and D-015.
 - **Decision:** schema version `1`; initial per-target result with `target`, optional typed `error` (`code`, `message`), and `schema_version`. Process codes 0 success, 1 reserved general failure, 2 usage/configuration, and 3 reserved partial success. Configuration supports boolean `warning`; JSONL emits one object per line.
 - **Consequences:** network results do not yet exist; extending or changing the contract requires review and version control. Configuration must be stored in a trusted directory; concurrent writes may lose changes.
 
@@ -120,7 +120,7 @@ Decisions apply according to their recorded status. Implementation requires sepa
 - **Status:** agreed
 - **Decision:** develop in this order: HTTP Acquisition, Information and Evidence Storage, Analysis, Experimentation and Calibration, User Experience, and Distribution.
 - **Consequences:** modules have functional objectives and may be revisited based on experimentation. The roadmap sets no predefined release boundaries or deadlines. Security, correctness, appropriate testing, progress records, and decision records remain part of each module. Earlier modules must provide basic usability.
-- **Approval:** the project owner approved the development strategy. Starting a module requires explicit authorization. The existing offline foundation remains implemented and `awaiting_review`.
+- **Approval:** the project owner approved the development strategy. Starting a module requires explicit authorization. At the time of this decision the foundation was `awaiting_review`. See D-015 for subsequent approval.
 - **Supersedes:** the release scheduling in D-002 and the stage terminology in D-006. The underlying separation of responsibilities and review requirements remain in effect.
 
 ## D-013 — HTTP connection policies
@@ -204,7 +204,7 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 ## D-015 — Offline foundation review corrections
 
 - **Date:** 2026-12-12
-- **Status:** proposed for foundation approval. The corrections are implemented and awaiting review.
+- **Status:** approved by the project owner on 2026-12-12 as part of the offline foundation at `af26914`.
 - **Configuration:** limit reads to 16 KiB of UTF-8 TOML. Apply the same file and immediate-parent symlink checks on reads and writes. The trusted-directory assumption and atomic replacement remain in effect.
 - **Diagnostics and exit codes:** sanitize parser errors before formatting. Following D-014, return `1` for I/O failures and symlink policy rejections and `2` for invalid arguments or configuration. Code `3` is reserved for partial results.
 - **Version:** derive build metadata from `soral.__version__`, the same value reported by the CLI.

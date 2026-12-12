@@ -6,7 +6,7 @@
 
 ## 1. Purpose and limits
 
-Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation is an offline foundation awaiting review.
+Soral is designed as a CLI for active HTTP/HTTPS reconnaissance. The current implementation is the approved offline foundation (`af26914`).
 
 Acquisition produces responses and metadata that storage can preserve. Analysis can use that evidence without repeating requests. Experimentation and Calibration evaluates the analysis and can inform revisions to earlier modules. The [roadmap](ROADMAP.md) defines the work order and authorization process.
 
