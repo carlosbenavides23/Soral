@@ -149,9 +149,11 @@ One writer publishes independent immutable records under generated IDs, grouped 
 
 Enforce a 4 MiB manifest limit and 1 GiB invocation budget configurable through `--max-save-bytes`. On exhaustion stop scheduling, let active acquisitions finish, save only results that fit and preserve prior records. Report unsaved results and the stop reason separately from acquisition outcomes. Never emit results for unprocessed input.
 
-Offline listing uses compact redacted blocks. Showing and verifying evidence require no transport. Both body presentation and internal consumers receive the exact verified bytes through a read-only handle to a bounded buffer or a private snapshot. See the plan for layout, formats, safety, errors and acceptance tests.
+Offline listing uses compact redacted blocks. Showing and verifying evidence require no transport. Both body presentation and internal consumers receive the exact verified bytes through a read-only handle to a bounded buffer or a private snapshot. The reader caps temporary snapshots independently of manifest metadata. The default is 1 GiB per read operation and `show --max-read-bytes` can override it. Incremental verification can check larger artifacts without a snapshot. See the plan for layout, formats, safety, errors and acceptance tests.
 
 ## 7. Tests and design criteria
+
+Use automated regression tests, functional checks through the normal entry points, and exploratory checks of meaningful edge cases. Choose scenarios in proportion to scope, complexity and risk. Record what ran, what source inspection supports, and what coverage remains unverified.
 
 - Unit tests for parser, normalization, sanitization, and outputs.
 - Follow D-014 for controlled acquisition tests and feasibility validation. Use focused cases such as absent or inaccurate `Content-Length`, repeated headers, and partial responses when relevant to the change.

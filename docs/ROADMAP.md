@@ -46,7 +46,7 @@ Only the project owner can authorize work on a new module or move a module to `a
 
 Other possible states are `blocked`, `changes_requested`, and `rejected`. When work reaches `awaiting_review`, stop and request review.
 
-Security, correctness, and relevant testing are part of every module. Check both expected behavior and error cases. Controlled tests use local servers and fixtures. Real network tests require explicit authorization and must be selective. Extended stability and resource consumption experiments belong to Experimentation and Calibration.
+Security, correctness, and relevant testing are part of every module. Combine automated regression tests, representative functional checks and focused exploratory validation. Scale the coverage to the scope, complexity and risk of the change. Check both expected behavior and error cases. Controlled tests use local servers and fixtures. Real network tests require explicit authorization and must be selective. Extended stability and resource consumption experiments belong to Experimentation and Calibration.
 
 Review the diff, affected contracts, and test results before requesting approval. Record exact checks and their results, note unverified behavior, and update [PROGRESS.md](PROGRESS.md) and [DECISIONS.md](DECISIONS.md) as applicable. Critical and high findings block approval until addressed and reviewed again. If a critical decision is unresolved, record the blocker and present the alternatives before proceeding with the affected work.
 

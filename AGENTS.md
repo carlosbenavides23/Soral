@@ -32,7 +32,7 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Implementation standards
 
-- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. HTTP Acquisition and all four tasks are completed and approved. The owner authorized D-018 under one autonomous goal. Information and Evidence Storage is now `awaiting_review`. Use `docs/EVIDENCE-STORAGE.md` for the five-task contract and acceptance criteria. The next permitted step is independent audit. Final approval belongs exclusively to the owner. No Rich or TUI.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. HTTP Acquisition and all four tasks are completed and approved. The owner authorized D-018 under one autonomous goal. Information and Evidence Storage is now `awaiting_review`. Use `docs/EVIDENCE-STORAGE.md` for the five-task contract and acceptance criteria. The next permitted step is independent re-review of the corrective checkpoint. Final approval belongs exclusively to the owner. No Rich or TUI.
 - Separate transport, network policy, static extraction, evidence, and presentation.
 - Prefer small, clear solutions with explicit errors and typing where it improves understanding.
 - Follow the Unix output rules in D-014 for stream separation, terminal color, prompts, and machine-readable output.
@@ -42,7 +42,8 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Tests, verification, and auditing
 
-- Every capability requires successful tests and adversarial or error tests.
+- Use automated, functional and exploratory validation together. Use regressions for expected behavior and failure cases, exercise representative workflows through their normal entry points, and probe edge cases most likely to invalidate the guarantees.
+- Scale validation to the scope, complexity and risk of the change. Record which guarantees were demonstrated through execution, which rest on source inspection, and which remain unverified.
 - For the HTTP engine, also validate DNS/redirects/protocols, size limits, timeouts, TLS, and partial responses.
 - Report exact commands run, actual results, and limitations. Do not invent tests or results.
 - An audit must list findings by severity, location, reproduction scenario, impact, and recommendation; also state unverified coverage.

@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-Independent audit of the Information and Evidence Storage implementation against D-018 is the next permitted step. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
+Independent re-review of the corrected Information and Evidence Storage checkpoint against D-018 is the next permitted step. Final approval belongs to the project owner. See the [implementation plan](EVIDENCE-STORAGE.md).
 
 ## Mandatory template for new entries
 
@@ -46,6 +46,57 @@ This document is **not sufficient proof** that a feature exists. The continuing 
 
 ## Session log
 
+### 2026-12-12 — D-018 corrective checkpoint for independent re-review
+
+The owner authorized all eight independent review findings from `b477cdd` on `feature/evidence-storage`, including the narrow transport error-classification correction to the approved HTTP Acquisition module. Milestones `3143a7f` and `b55a84a` contain the executable changes and regressions. The module remains `awaiting_review`. The owner retains the approval decision.
+
+| Finding | Correction and observed result |
+| --- | --- |
+| D18-R01 | Resolve the supported PycURL reply error alias and classify unsupported HTTP response codes after request transmission. Native refusal produced structured single and redirected results, preserved the earlier 302 and let a batch save all three acquisitions. The same batch continued without saving. |
+| D18-R02 | Validate v1 semantics before publication and on read. Check exchange status and method, completion, representation and accounting, redirect links and outcomes, TLS verification and missing pointers. Recomputed digests could not validate contradictory fields. Compatible optional nested nulls stayed inert. |
+| D18-R03 | Protect record directories and their descendants during the anchored writer path walk. A nested CLI save failed before any HTTP request, created no directory and left original file digests and verification intact. |
+| D18-R04 | Enforce an independent 1 GiB snapshot limit before allocation and throughout copying, with `evidence show --max-read-bytes` as the override. Exact-fit display worked, one byte under the required size failed without a body, and `verify` stayed incremental. |
+| D18-R05 | Close producer input under the same lock used to accept input errors. An error recorded before budget exhaustion retained exit 2. A malformed line supplied after the stop left exit 3, allowed the active save and started no later target. |
+| D18-R06 | Use the explicitly selected hop for the top-level status and size in text, JSON and JSONL. The acquisition fields retain the historical outcome and selected index. |
+| D18-R07 | On a mid-output snapshot read error, close the same JSON or JSONL object with a typed error and explicit delivery status. Injected failures before and after the first chunk each produced one parseable object and exit 1. A streamed prefix contains only previously verified bytes and is marked incomplete. |
+| D18-R08 | Correct the previous suite's native count to 18 out of 71. Record automated, functional and exploratory validation in AGENTS, architecture and roadmap as complementary practices scaled to change risk. |
+
+The functional exercise found that libcurl exposes a malformed `099` status line as an observed block before rejecting the response. A direct loopback PycURL check reported error 1 for `000` and `099`, and error 52 for a lone interim `100`. The final implementation preserves the rejected numeric block and leaves the final response status absent. Native regression checks cover `000` and `099`. A first fixture run also resolved `localhost` to IPv6 while the fixture listened on IPv4. Using the listener's literal address isolated the application behavior.
+
+#### Execution record
+
+Fedora 45, Python 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. Native tests and the functional exercise ran in fresh network namespaces containing only loopback. The functional scripts used transient fixtures outside the repository.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -v'
+PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m unittest test_evidence_cli.EvidenceCLITests.test_malformed_detected_input_takes_precedence_after_budget_stop test_evidence_cli.EvidenceCLITests.test_late_input_error_does_not_override_budget_stop -v
+unshare -Urn sh -ec 'ip link set lo up && PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B "$1"' sh /tmp/soral-d018-validation.idJ9ZL/validate.py
+PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B /tmp/soral-d018-validation.idJ9ZL/sparse.py
+unshare -Urn sh -ec 'ip link set lo up && .venv/bin/python -B "$1"' sh /tmp/soral-d018-validation.idJ9ZL/native-status.py
+git diff --check b477cdd
+```
+
+Integrated suite **80 passed**, including 20 native tests. The two input-precedence cases passed again after making their test ordering explicit. The normal CLI accepted a three-hop chain with statuses 302, 302 and 200. The requested first hop showed 302 and six bytes while the manifest retained selected index 2. Disk inspection confirmed ordered duplicate headers, full fixture cookie and configured header, exact binary bytes, and modes 0700 and 0600. Ordinary reports omitted the fixture secrets. The 67,503-byte body was accepted with an exact ceiling and refused at 67,502 bytes. All three artifacts verified. Relocation preserved verification, and changing the relocated record's final status to 403 while keeping a matching manifest digest failed semantic validation.
+
+Exploratory CLI runs checked malformed wire status and invalid Location handling with and without following, a nested save below a record's bodies directory, a real stdin batch continuing after refusal, and a budget stop while stdin was still open. The stopped batch flushed its first JSONL receipt, reported the smaller active save, ignored a later malformed line and exited 3 with the pending target untouched. An 8 MiB sparse artifact with zero allocated source data and a declared 2 GiB acquisition limit was refused by `show` under a 64 KiB reader ceiling. Incremental `verify` checked its full logical digest and exited 0. Deterministic snapshot read faults verified structured delivery framing without filling a disk.
+
+#### D-018 completion criteria at the corrective checkpoint
+
+| Criterion | Evidence and limits |
+| --- | --- |
+| Fidelity | Native and CLI execution covered complete, partial and failed results, followed and rejected redirects, decoded and exact body bytes, prefixes, ordered duplicate fields, interim and trailer blocks, configured versus observed data and the extra rejected-status case. Native TLS and provenance also ran in the integrated suite. Raw header bytes and encoded bodies remain outside the acquisition contract. |
+| Persistence | Executed access by ID in a fresh process, relocation, distinct duplicate records, independent concurrent publication and opt-in saving. Offline tests exercised the reader while disabling PycURL and trapping socket and resolver calls. |
+| Integrity | Executed manifest and body hash and size mismatches, missing and substituted paths, recomputed contradictory metadata, writer rejection before publication and source changes after verification. Source inspection confirms the reader consumes the copied buffer or retained temporary handle in chunks of at most 64 KiB. Digests provide integrity checks within the approved trust model. |
+| Filesystem | Executed private modes, rejected ownership and unsafe object fixtures, collision and interrupted-write tests, and preflight rejection inside a real published record. Descriptor-relative no-follow access and exclusive publication were inspected. Physical power loss, other filesystems and same-account adversarial mutation remain outside demonstrated coverage. |
+| Privacy | Observed the independent save warning, private original values on disk, safe listings, redacted output and explicit verified body display. Existing limits of URL and header redaction still apply. |
+| Operations | Executed text, JSON and JSONL, consistent hop selection, structured failed acquisitions and receipts, completion ordering, Ctrl+C, output before stdin EOF, exit precedence and injected snapshot read failures. A consumer can distinguish an explicitly reported partial delivery from a complete body. A closed stdout or process termination can interrupt a stream. |
+| Limits | Executed invocation and manifest limits, exact snapshot fits and over-limit rejection, early allocation checks, sparse accounting, small active saves after a budget stop and snapshot cleanup. Independent incremental verification for larger-than-configured artifacts was exercised at small scale. Physical workloads above the 1 GiB default were outside the test size. |
+| Compatibility | Integrated loopback tests covered approved acquisition behavior, including TLS policy, destination checks and saving disabled. Comparison with `b477cdd` confirmed the production transport change is limited to error classification. Python 3.15.2 on Fedora was exercised. Broader platform and runtime certification remain outside this checkpoint. |
+| Validation | Automated regressions, actual CLI functional workflows and targeted exploratory checks passed. This record distinguishes execution, inspection and unverified scope. |
+| Review | Reviewed the corrective diff, including the earlier independent findings. Independent re-review of this checkpoint is pending. |
+
+No unresolved defect was observed in the executed corrective scenarios. The snapshot cap bounds local temporary writes even when a sparse artifact's manifest claims a much larger acquisition allowance. The next permitted step is independent re-review.
+
 ### 2026-12-12 — D-018 delivered for independent review
 
 The owner explicitly authorized the entire Information and Evidence Storage module in one goal. All five tasks were delivered. The module advanced from `pending` through implementation and testing to `awaiting_review`. The work started at `d0ce6e9` on `feature/evidence-storage`. Local milestones were `a3862e4` for acquisition capture, codec, store and reader, and `04b2472` for CLI, batch scheduling and integration tests. This review commit adds the final verified-reader read bound and documentation.
@@ -62,7 +113,7 @@ git diff --cached --check
 git diff --check d0ce6e9
 ```
 
-Full suite **71 passed**, including 17 native tests with only loopback. After the final per-read bound, **20 offline evidence tests passed**, with native fixtures skipped in that run, and a separate isolated run passed **all five native evidence tests**. Fedora 45, Python 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. All network traffic in validation stayed on local fixtures. Git whitespace checks passed. The cumulative diff was reviewed against the baseline.
+Full suite **71 passed**, including 18 native tests with only loopback. After the final per-read bound, **20 offline evidence tests passed**, with native fixtures skipped in that run, and a separate isolated run passed **all five native evidence tests**. Fedora 45, Python 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10. All network traffic in validation stayed on local fixtures. Git whitespace checks passed. The cumulative diff was reviewed against the baseline.
 
 #### Completion criteria
 
