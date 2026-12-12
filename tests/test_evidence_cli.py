@@ -13,10 +13,11 @@ from threading import Barrier, Event
 import unittest
 from unittest.mock import Mock, patch
 
-from soral.acquisition import AcquisitionError, AcquisitionResult
+from soral.acquisition import AcquisitionError, AcquisitionResult, HeaderBlock, ObservedExchange, Redirect
+from soral.batch import run_batch
 from soral.cli import main
 from soral.evidence import CHUNK, DEFAULT_BUDGET, EvidenceError
-from soral.evidence_reader import EvidenceReader, EvidenceRecord
+from soral.evidence_reader import EvidenceReader, EvidenceRecord, VerifiedBody
 from soral.evidence_store import EvidenceWriter
 
 from test_evidence_store import BODY, REQUEST, START, URL, publish, result, rewrite
@@ -41,7 +42,7 @@ class EvidenceCLITests(unittest.TestCase):
         self.fixed_date = Mock(wraps=datetime)
         self.fixed_date.now.return_value = START
 
-    def fetch(self, *args, acquire=lambda request: result(), stdin=""):
+    def fetch(self, *args, acquire=lambda request: result(url=request.original_url), stdin=""):
         return command(["fetch", *args, "--save", self.location], acquire=acquire, stdin=stdin)
 
     def offline(self, action, *args):
@@ -113,8 +114,8 @@ class EvidenceCLITests(unittest.TestCase):
                 target = self.root / item / "bodies/000000.bin"
                 verify = EvidenceRecord._check_body
 
-                def mutate(*args):
-                    verify(*args)
+                def mutate(*args, **kwargs):
+                    verify(*args, **kwargs)
                     target.write_bytes(b"X" * len(data))
 
                 with patch.object(EvidenceRecord, "_check_body", side_effect=mutate):
@@ -162,6 +163,121 @@ class EvidenceCLITests(unittest.TestCase):
         self.assertEqual(data["evidence"]["error"]["code"], "storage_full")
         self.assertNotIn("test-secret", stdout + stderr)
 
+    def test_published_and_nested_targets_fail_preflight_without_changes(self):
+        item = publish(self.root)
+        record = self.root / item
+        acquire = Mock()
+        for dest in (record, record / "bodies", record / "bodies" / "new"):
+            with self.subTest(dest=dest):
+                code, stdout, stderr = command(["fetch", URL, "--save", str(dest)], acquire=acquire)
+                self.assertEqual((code, stdout), (1, ""))
+                self.assertIn("unsafe", stderr)
+                self.assertEqual(self.offline("verify", item)[0], 0)
+        acquire.assert_not_called()
+        self.assertFalse((record / "bodies" / "new").exists())
+
+    def test_show_budget_option_and_selected_exchange_in_all_formats(self):
+        destination = "https://second.invalid/"
+        initial = result(b"go", status=302).response
+        initial = replace(initial, header_blocks=(HeaderBlock(302, (("Location", destination),), "final"),))
+        final = result(b"x" * (CHUNK + 1), url=destination, status=404).response
+        value = replace(
+            result(), response=final, selected_exchange_index=1,
+            history=(ObservedExchange(0, initial, {}), ObservedExchange(1, final, {})),
+            redirects=(Redirect(initial.requested_url, 302, destination, "followed", "automatic"),),
+        )
+        request = replace(REQUEST, settings=replace(REQUEST.settings, redirect_mode="follow"))
+        item = publish(self.root, value, request=request)
+
+        for fmt in ("text", "json", "jsonl"):
+            code, stdout, stderr = self.offline("show", item, "--body", "--hop", "0", "--format", fmt)
+            self.assertEqual((code, stderr), (0, ""))
+            if fmt == "text":
+                self.assertIn("HTTP status      302", stdout)
+                self.assertIn("Retained bytes   2", stdout)
+            else:
+                data = json.loads(stdout)
+                self.assertEqual(data["http_status"], data["response"]["status"])
+                self.assertEqual(data["retained_bytes"], data["body"]["retained_bytes"])
+                self.assertEqual(data["acquisition"]["selected_exchange_index"], 1)
+                self.assertEqual(b64decode(data["body"]["data"]), b"go")
+
+        code, stdout, _ = self.offline("show", item, "--body", "--max-read-bytes", str(CHUNK), "--format", "json")
+        error = json.loads(stdout)
+        self.assertEqual((code, error["error"]["code"]), (1, "snapshot_limit"))
+        self.assertNotIn("body", error)
+        self.assertEqual(self.offline("verify", item)[0], 0)
+        code, stdout, _ = self.offline("show", item, "--body", "--max-read-bytes", str(CHUNK + 1), "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(b64decode(json.loads(stdout)["body"]["data"])), CHUNK + 1)
+        self.assertEqual(self.offline("show", item, "--body", "--max-read-bytes", "-1")[0], 2)
+
+    def test_snapshot_read_failure_keeps_one_structured_result(self):
+        body = b"q" * (CHUNK * 2)
+        item = publish(self.root, result(body))
+        read = VerifiedBody.read
+        for fmt in ("json", "jsonl"):
+            for fail_read in (1, 2):
+                calls = 0
+
+                def fail(stream, size):
+                    nonlocal calls
+                    calls += 1
+                    if calls == fail_read:
+                        raise OSError(errno.EIO, "simulated-private-path")
+                    return read(stream, size)
+
+                with self.subTest(fmt=fmt, fail_read=fail_read):
+                    with patch.object(VerifiedBody, "read", fail):
+                        code, stdout, stderr = self.offline("show", item, "--body", "--format", fmt)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(len(stdout.splitlines()), 1)
+                    data = json.loads(stdout)
+                    self.assertEqual(data["status"], "invalid")
+                    self.assertEqual(data["error"]["code"], "evidence_unreadable")
+                    self.assertNotIn("simulated-private-path", stdout + stderr)
+                    if fail_read == 1:
+                        self.assertNotIn("body", data)
+                    else:
+                        self.assertFalse(data["body"]["delivery_complete"])
+                        delivered = data["body"]["delivered_bytes"]
+                        self.assertEqual(b64decode(data["body"]["data"], validate=True), body[:delivered])
+
+    def test_late_input_error_does_not_override_budget_stop(self):
+        launched = Barrier(3)
+        release_input = Event()
+        producer_done = Event()
+        started = []
+        emitted = []
+
+        def requests():
+            yield REQUEST
+            yield replace(REQUEST, original_url="https://active.invalid/")
+            launched.wait(5)
+            if not release_input.wait(5):
+                raise TimeoutError("budget stop did not release input")
+            raise ValueError("late malformed input")
+
+        def acquire(request):
+            started.append(request.original_url)
+            launched.wait(5)
+            if request is not REQUEST and not producer_done.wait(5):
+                raise TimeoutError("input producer did not finish")
+            return result(url=request.original_url)
+
+        def process(request, _, acquired, stop):
+            if request is REQUEST:
+                stop()
+                release_input.set()
+            emitted.append(acquired.original_url)
+            return 1 if request is REQUEST else 0
+
+        with patch("soral.batch.Event", side_effect=[Event(), producer_done, Event()]):
+            outcome = run_batch(requests(), acquire, self.fail, lambda: None, 2, Event(), process=process)
+        self.assertEqual(outcome, 3)
+        self.assertCountEqual(started, [URL, "https://active.invalid/"])
+        self.assertEqual(emitted, [URL, "https://active.invalid/"])
+
     def test_batch_completion_order_duplicates_and_effective_outcomes(self):
         other = URL.replace("example.invalid", "second.invalid")
         first_waits = Event()
@@ -175,7 +291,7 @@ class EvidenceCLITests(unittest.TestCase):
                 launched.wait(5)
             if request.original_url == other:
                 first_waits.wait(5)
-                return replace(result(), original_url=other)
+                return result(url=other)
             finished_second.set()
             return result()
 
@@ -227,10 +343,10 @@ class EvidenceCLITests(unittest.TestCase):
                 started.append(request.original_url)
                 active.wait(5)
                 if request.original_url == trigger:
-                    return result(BODY * CHUNK)
+                    return result(BODY * CHUNK, url=request.original_url)
                 if not release.wait(5):
                     raise TimeoutError("active acquisition was not drained")
-                return result()
+                return result(url=request.original_url)
 
             save = EvidenceWriter.save
 
@@ -259,23 +375,14 @@ class EvidenceCLITests(unittest.TestCase):
             target_file.write_text(URL + "\ninvalid\n")
             _, stdout, _ = self.fetch(URL, "--format", "json")
             budget = self.record_size(json.loads(stdout)["evidence"]["id"])
-            from soral import fetch_cli
-            validated = Event()
-            validate = fetch_cli._validate_url
-
-            def record_validation(url):
-                try:
-                    return validate(url)
-                finally:
-                    if url == "invalid":
-                        validated.set()
+            producer_done = Event()
 
             def acquire(_):
-                if not validated.wait(5):
-                    raise TimeoutError("input producer did not detect malformed input")
+                if not producer_done.wait(5):
+                    raise TimeoutError("input producer did not finish after malformed input")
                 return result()
 
-            with patch.object(fetch_cli, "_validate_url", side_effect=record_validation):
+            with patch("soral.batch.Event", side_effect=[Event(), producer_done, Event()]):
                 code, stdout, stderr = self.fetch("--input", str(target_file), "--max-save-bytes",
                                                   str(budget), "--format", "json", acquire=acquire)
         self.assertEqual(code, 2, stderr)

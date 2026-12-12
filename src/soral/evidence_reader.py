@@ -6,7 +6,9 @@ import os
 from tempfile import TemporaryFile
 from typing import BinaryIO
 
-from .evidence import CHUNK, DIGEST, ID, MAX_MANIFEST, EvidenceError, artifact_name, decode_manifest
+from .evidence import (
+    CHUNK, DEFAULT_READ_BUDGET, DIGEST, ID, MAX_MANIFEST, EvidenceError, artifact_name, decode_manifest,
+)
 from .evidence_fs import directory, io_error, regular_file, root_directory, write_all
 
 
@@ -75,7 +77,10 @@ class VerifiedBody:
     def read(self, size=CHUNK):
         if not 0 <= size <= CHUNK:
             raise ValueError("Read size must be between zero and 64 KiB.")
-        return self._stream.read(size)
+        try:
+            return self._stream.read(size)
+        except OSError as exc:
+            raise io_error(exc, "evidence_unreadable") from None
 
     def seek(self, offset):
         return self._stream.seek(offset)
@@ -114,13 +119,14 @@ class EvidenceRecord:
                 _membership(folder, bodies)
 
     @staticmethod
-    def _check_body(folder, name, descriptor, snapshot=None):
+    def _check_body(folder, name, descriptor, snapshot=None, *, snapshot_limit=None):
         expected = descriptor["retained_bytes"]
         digest = sha256()
         with regular_file(folder, name) as stream:
             if os.fstat(stream.fileno()).st_size != expected:
                 raise EvidenceError("evidence_changed")
             remaining = expected
+            allowance = snapshot_limit
             while remaining:
                 block = stream.read(min(CHUNK, remaining))
                 if not block:
@@ -128,6 +134,10 @@ class EvidenceRecord:
                 remaining -= len(block)
                 digest.update(block)
                 if snapshot is not None:
+                    if allowance is not None:
+                        if len(block) > allowance:
+                            raise EvidenceError("snapshot_limit")
+                        allowance -= len(block)
                     write_all(snapshot, block)
             if stream.read(1) or digest.hexdigest() != descriptor["sha256"]:
                 raise EvidenceError("evidence_changed")
@@ -143,7 +153,7 @@ class EvidenceRecord:
                     yield name
 
     @contextmanager
-    def verified_body(self, hop=None):
+    def verified_body(self, hop=None, *, max_read_bytes=DEFAULT_READ_BUDGET):
         """Yield a verified, seekable stream valid for the duration of the context."""
         self.check_membership()
         entry = self.exchange(hop)
@@ -160,14 +170,16 @@ class EvidenceRecord:
                 with BytesIO(verified) as stream:
                     yield VerifiedBody(stream)
             else:
-                # Anonymous private file, bounded by the validated artifact size.
+                if descriptor["retained_bytes"] > max_read_bytes:
+                    raise EvidenceError("snapshot_limit")
+                # Anonymous private file with a caller-controlled logical byte limit.
                 try:
                     snapshot = TemporaryFile(mode="w+b")
                 except OSError as exc:
                     raise io_error(exc, "storage_write") from None
                 with snapshot:
                     try:
-                        self._check_body(folder, name, descriptor, snapshot)
+                        self._check_body(folder, name, descriptor, snapshot, snapshot_limit=max_read_bytes)
                         snapshot.flush()
                         snapshot.seek(0)
                     except OSError as exc:

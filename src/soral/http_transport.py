@@ -170,7 +170,9 @@ def _failure(c, native_error: int, *, sent: bool, secure: bool, connected: bool)
         return "premature_close", "body"
     # PycURL can expose libcurl's old name for this error code.
     weird_reply = getattr(c, "E_WEIRD_SERVER_REPLY", getattr(c, "E_FTP_WEIRD_SERVER_REPLY", None))
-    if native_error in {c.E_BAD_CONTENT_ENCODING, weird_reply, c.E_GOT_NOTHING}:
+    if native_error in {c.E_BAD_CONTENT_ENCODING, weird_reply, c.E_GOT_NOTHING} or (
+        sent and native_error == c.E_UNSUPPORTED_PROTOCOL
+    ):
         return "invalid_response", "transfer"
     return "connection_error", ("transfer" if sent else "connect")
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import re
 from typing import Literal
+from urllib.parse import urljoin
 
 from .contracts import ResultError
 
@@ -34,6 +35,32 @@ ERROR_MESSAGES: dict[ErrorCode, str] = {
     "unsafe_request_header": "A custom header conflicts with HTTP destination or framing policy.",
     "invalid_response": "The response could not be read as HTTP.",
 }
+
+
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+POLICY_FAILURES = {"blocked_by_policy", "private_destination", "redirect_limit"}
+
+
+def redirect_destination(source: str, locations: list[str]) -> str | None:
+    if len(locations) != 1:
+        return None
+    location = locations[0]
+    if not location or "\\" in location or any(
+        c.isspace() or ord(c) < 32 or ord(c) == 127 for c in location
+    ):
+        return None
+    try:
+        return urljoin(source, location)
+    except ValueError:
+        return None
+
+
+def classify_outcome(error_code: str | None, *, complete: bool, has_data: bool) -> Outcome:
+    if error_code in POLICY_FAILURES:
+        return "failed"
+    if complete and error_code is None:
+        return "complete"
+    return "partial" if complete or has_data else "failed"
 
 
 @dataclass(frozen=True)
@@ -163,14 +190,12 @@ class AcquisitionResult:
 
     @property
     def outcome(self) -> Outcome:
-        if self.error and self.error.code in {"blocked_by_policy", "private_destination", "redirect_limit"}:
-            return "failed"
-        if self.response:
-            if self.response.complete and self.error is None:
-                return "complete"
-            if self.response.complete or self.response.has_partial_data:
-                return "partial"
-        return "failed"
+        response = self.response
+        return classify_outcome(
+            self.error.code if self.error else None,
+            complete=response.complete if response else False,
+            has_data=response.has_partial_data if response else False,
+        )
 
     @property
     def exit_code(self) -> int:

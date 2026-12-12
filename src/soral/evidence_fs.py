@@ -9,7 +9,7 @@ import stat
 import sys
 from uuid import uuid4
 
-from .evidence import EvidenceError
+from .evidence import ID, EvidenceError
 
 
 def io_error(exc: OSError, default: str) -> EvidenceError:
@@ -47,6 +47,19 @@ def directory(parent, name):
         os.close(fd)
 
 
+def _reject_record_directory(fd, name):
+    # Check against the anchored inode before creating or probing anything below it.
+    markers = 0
+    for marker in ("manifest.json", "manifest.sha256"):
+        try:
+            os.stat(marker, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        markers += 1
+    if markers == 2 or (markers and ID.fullmatch(name)):
+        raise EvidenceError("unsafe_storage")
+
+
 @contextmanager
 def root_directory(path, *, create=False):
     if sys.platform != "linux" or not hasattr(os, "O_PATH"):
@@ -59,6 +72,8 @@ def root_directory(path, *, create=False):
             fd = _directory("/", private=not parts)
             for index, name in enumerate(parts):
                 final = index == len(parts) - 1
+                if create and name.startswith(".pending-") and ID.fullmatch(name.removeprefix(".pending-")):
+                    raise EvidenceError("unsafe_storage")
                 if final and create:
                     try:
                         os.mkdir(name, 0o700, dir_fd=fd)
@@ -69,6 +84,8 @@ def root_directory(path, *, create=False):
                 child = _directory(name, fd, private=final)
                 os.close(fd)
                 fd = child
+                if create:
+                    _reject_record_directory(fd, name)
             if not os.path.isdir("/proc/self/fd"):
                 raise EvidenceError("storage_unavailable")
         except (ValueError, UnicodeError):

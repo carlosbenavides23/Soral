@@ -11,13 +11,15 @@ from typing import get_args
 
 from . import __version__
 from .acquisition import (
-    ERROR_MESSAGES, AcquisitionRequest, AcquisitionResult, AcquisitionSettings, Exchange,
-    MissingReason, ObservedExchange, Phase, Timings,
+    ERROR_MESSAGES, REDIRECT_STATUSES, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
+    Exchange, MissingReason, ObservedExchange, Phase, Timings, classify_outcome, redirect_destination,
 )
+from .destination import DestinationError, parse_destination
 
 VERSION = "1"
 MAX_MANIFEST = 4 * 1024 * 1024
 DEFAULT_BUDGET = 1024 ** 3
+DEFAULT_READ_BUDGET = 1024 ** 3
 CHUNK = 64 * 1024
 ID = re.compile(r"[0-9a-f]{32}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -26,6 +28,7 @@ ERRORS = {
     "storage_permission": "Permission to access evidence was denied.",
     "unsafe_storage": "Evidence path, ownership, permissions or file type is unsafe.",
     "storage_full": "Evidence storage or temporary space is full.",
+    "snapshot_limit": "The artifact exceeds the temporary snapshot limit.",
     "storage_limit": "The record exceeds the remaining invocation budget.",
     "manifest_limit": "The manifest exceeds the permitted size or structure.",
     "storage_collision": "The evidence ID already exists.",
@@ -221,28 +224,54 @@ def _status(value):
     require(100 <= _count(value) <= 999)
 
 
-def _exchange(entry, settings):
+def _exchange(entry, request):
     for field in ("effective_url", "method", "remote_ip", "http_version"):
         _optional(entry[field], _string)
     _string(entry["requested_url"])
     _optional(entry["sent_headers"], _headers)
-    _optional(entry["status"], _status)
+    method = entry["method"]
+    require(method in (None, request["method"]))
+    require((method is None) == (entry["sent_headers"] is None))
+
+    status = entry["status"]
+    _optional(status, _status)
+    final_status = None
+    encodings = []
     for block in _optional(entry["header_blocks"], _list) or ():
-        require(block["kind"] in ("interim", "final", "trailer"))
-        _optional(block["status"], _status)
-        require((block["status"] is None) == (block["kind"] == "trailer"))
+        kind, block_status = block["kind"], block["status"]
+        if block_status is not None:
+            # The adapter can retain a malformed 000–099 status before libcurl rejects it.
+            require(_count(block_status) <= 999)
         _headers(block["headers"])
+        if block_status is None:
+            require(kind == "trailer")
+        elif block_status == 101 or block_status >= 200:
+            require(kind == "final")
+            final_status = block_status
+            encodings.extend(value.lower() for name, value in block["headers"]
+                             if name.lower() == "content-encoding")
+        else:
+            require(kind == "interim")
+    require(status == final_status)
+
     for field in ("transferred_bytes", "decoded_bytes", "retained_bytes",
                   "header_bytes_encountered", "header_bytes_retained"):
         _optional(entry[field], _count)
     complete = _bool(entry["complete"])
     kept_headers, seen_headers = entry["header_bytes_retained"], entry["header_bytes_encountered"]
     if kept_headers is not None:
-        require(kept_headers <= settings["max_header_size"])
         require(seen_headers is None or kept_headers <= seen_headers)
+    if complete:
+        require(method is not None and status is not None and status != 101)
+        require(kept_headers == seen_headers)
+
     tls = _optional(entry["tls"], _dict)
     if tls is not None:
-        require(tls["verification"] in (None, "verified", "failed", "disabled"))
+        require(entry["requested_url"].startswith("https://"))
+        verification = tls["verification"]
+        require(verification in (None, "verified", "failed", "disabled"))
+        if verification in ("verified", "disabled"):
+            require(request["settings"]["verify_tls"] == (verification == "verified"))
         for field in ("protocol", "cipher"):
             _optional(tls[field], _string)
         for digest in _optional(tls["certificate_sha256"], _list) or ():
@@ -251,19 +280,27 @@ def _exchange(entry, settings):
     if timings is not None:
         for field in fields(Timings):
             _optional(timings[field.name], _number)
+
     body = _optional(entry["body"], _dict)
-    retained = entry["retained_bytes"]
-    require((retained is None) == (body is None))
+    retained, decoded, transferred = (entry[key] for key in
+                                      ("retained_bytes", "decoded_bytes", "transferred_bytes"))
+    require((retained is None) == (body is None) == (decoded is None))
     require(not complete or body is not None)
+    require(complete or transferred is None)
+    if method == "HEAD":
+        require(decoded in (None, 0) and transferred in (None, 0))
     if body is not None:
         require(body["path"] == "bodies/" + artifact_name(entry["hop_index"]))
         require(body["representation"] == "decoded" and _bool(body["complete"]) == complete)
         require(_count(body["retained_bytes"]) == retained)
         _matches(DIGEST, body["sha256"])
-        decoded = entry["decoded_bytes"]
-        require(decoded is None or retained <= decoded)
-        if complete and decoded is not None:
+        require(retained <= decoded)
+        if complete:
             require(retained == decoded)
+            if not encodings or encodings == ["identity"]:
+                require(transferred == decoded)
+            else:
+                require(not decoded or transferred != 0)
 
 
 _REDIRECT_REASONS = {
@@ -271,6 +308,61 @@ _REDIRECT_REASONS = {
     "declined": ("user_declined",), "not_followed": ("non_interactive",),
     "limit": ("redirect_limit",), "invalid": ("invalid_destination",),
 }
+
+
+def _location_headers(exchange):
+    return [value for block in exchange["header_blocks"] or () if block["kind"] == "final"
+            for name, value in block["headers"] if name.lower() == "location"]
+
+
+def _check_redirects(exchanges, redirects, request, error):
+    settings = request["settings"]
+    mode, limit = settings["redirect_mode"], settings["max_redirects"]
+    for hop, redirect in enumerate(redirects):
+        require(_count(redirect["source_exchange_index"]) == hop and hop < len(exchanges))
+        source = exchanges[hop]
+        require(source["complete"] and redirect["status"] in REDIRECT_STATUSES)
+        require(redirect["status"] == source["status"] and redirect["source_url"] == source["requested_url"])
+        decision, reason = redirect["decision"], redirect["reason"]
+        require(reason in _REDIRECT_REASONS.get(decision, ()))
+        proposed = _optional(redirect["proposed_url"], _string)
+        locations = _location_headers(source)
+        require(locations and proposed == redirect_destination(source["requested_url"], locations))
+        require(proposed is not None or decision in ("invalid", "not_followed"))
+        link = _optional(redirect["next_exchange_index"], _count)
+        require(link == (hop + 1 if hop + 1 < len(exchanges) else None))
+        require(link is None or decision == "followed")
+        require(hop + 1 == len(redirects) or decision == "followed")
+
+        if decision in ("followed", "blocked"):
+            require(mode != "never" and hop < limit)
+            if decision == "followed":
+                require(reason == ("automatic" if mode == "follow" else "confirmed"))
+                if link is None:
+                    require(error is not None and error["hop_index"] == hop + 1)
+                continue
+            require(error is not None and error["hop_index"] == hop + 1)
+            require(error["phase"] == "destination" and error["code"] in ("blocked_by_policy", "private_destination"))
+        elif decision == "limit":
+            require(mode != "never" and hop == limit and proposed is not None)
+            require(error is not None and error["hop_index"] == hop)
+            require(error["phase"] == "redirect" and error["code"] == "redirect_limit")
+        elif decision == "invalid":
+            require(mode != "never" and proposed is None)
+            require(error is not None and error["hop_index"] == hop)
+            require(error["phase"] == "redirect" and error["code"] == "blocked_by_policy")
+        else:
+            require(error is None)
+            require(mode == ("prompt" if decision == "declined" else "never"))
+            require(decision != "declined" or proposed is not None)
+
+
+def _normalized_url(url):
+    # Only the deterministic parser is used here. Authorization and DNS belong to acquisition.
+    try:
+        return parse_destination(url).url
+    except DestinationError:
+        raise EvidenceError("invalid_manifest") from None
 
 
 def _validate(manifest, evidence_id):
@@ -312,22 +404,17 @@ def _validate(manifest, evidence_id):
     require(len(exchanges) <= len(redirects) + 1)
     for hop, entry in enumerate(exchanges):
         require(_count(entry["hop_index"]) == hop)
-        _exchange(entry, settings)
+        _exchange(entry, request)
+        target = request["original_url"] if hop == 0 else redirects[hop - 1]["proposed_url"]
+        require(entry["requested_url"] == _normalized_url(_string(target)))
+        if entry["complete"] and entry["status"] in REDIRECT_STATUSES and _location_headers(entry):
+            require(hop < len(redirects))
     require(sum(entry["retained_bytes"] or 0 for entry in exchanges) <= settings["max_body_size"])
     require(sum(entry["header_bytes_retained"] or 0 for entry in exchanges) <= settings["max_header_size"])
-    for hop, redirect in enumerate(redirects):
-        require(_count(redirect["source_exchange_index"]) == hop and hop < len(exchanges))
-        source = exchanges[hop]
-        require(source["complete"] and redirect["status"] in (301, 302, 303, 307, 308))
-        require(redirect["status"] == source["status"] and redirect["source_url"] == source["requested_url"])
-        decision = redirect["decision"]
-        require(redirect["reason"] in _REDIRECT_REASONS.get(decision, ()))
-        proposed = _optional(redirect["proposed_url"], _string)
-        require(proposed is not None or decision in ("invalid", "not_followed"))
-        link = _optional(redirect["next_exchange_index"], _count)
-        require(link == (hop + 1 if hop + 1 < len(exchanges) else None))
-        require(link is None or decision == "followed")
-        require(hop + 1 == len(redirects) or decision == "followed")
+    require(sum(entry["decoded_bytes"] or 0 for entry in exchanges if entry["complete"])
+            <= settings["max_body_size"])
+    require(sum(entry["header_bytes_encountered"] or 0 for entry in exchanges if entry["complete"])
+            <= settings["max_header_size"])
 
     acquisition = manifest["acquisition"]
     _timestamp(acquisition["started_at"])
@@ -340,6 +427,16 @@ def _validate(manifest, evidence_id):
         require(error["phase"] in get_args(Phase))
         hop = _optional(error["hop_index"], _count)
         require(hop is None or hop <= len(redirects))
+    _check_redirects(exchanges, redirects, request, error)
+    if error is None:
+        require(exchanges and all(entry["complete"] for entry in exchanges))
+    elif exchanges and not exchanges[-1]["complete"] and hop is not None:
+        require(hop == len(exchanges) - 1)
+    elif exchanges and exchanges[-1]["complete"]:
+        require(redirects and redirects[-1]["decision"] in ("blocked", "followed", "invalid", "limit"))
+    if code == "redirect_limit":
+        require(redirects and redirects[-1]["decision"] == "limit")
+
     def has_data(entry):
         return bool(entry["retained_bytes"] or any(
             block["status"] is not None or block["headers"] for block in entry["header_blocks"] or ()
@@ -351,39 +448,60 @@ def _validate(manifest, evidence_id):
             expected = index
     require(selected == expected)
     selected_entry = exchanges[selected] if selected is not None else None
-    outcome = "failed"
-    if code not in ("blocked_by_policy", "private_destination", "redirect_limit") and selected_entry:
-        if selected_entry["complete"] and error is None:
-            outcome = "complete"
-        elif selected_entry["complete"] or has_data(selected_entry):
-            outcome = "partial"
+    outcome = classify_outcome(code, complete=bool(selected_entry and selected_entry["complete"]),
+                               has_data=bool(selected_entry and has_data(selected_entry)))
     require(acquisition["outcome"] == outcome)
-    missing = _dict(manifest["missing"])
-    for reason in missing.values():
-        require(reason in get_args(MissingReason))
-    # Unknown optional subtrees do not become observations of this version.
-    _check_missing(manifest, missing)
+    _check_missing(manifest, _dict(manifest["missing"]))
 
 
-_NULLABLE = {
-    "producer": {"pycurl", "libcurl", "tls_backend", "http_versions"},
-    "acquisition": {"elapsed_ms", "selected_exchange_index", "hop_index"},
-    "exchanges": {
+def _missing_paths(manifest):
+    def paths(record, prefix, keys):
+        for key in keys:
+            if record[key] is None:
+                yield f"{prefix}/{key}"
+
+    yield from paths(manifest["producer"], "/producer", ("pycurl", "libcurl", "tls_backend", "http_versions"))
+    acquisition = manifest["acquisition"]
+    yield from paths(acquisition, "/acquisition", ("elapsed_ms", "selected_exchange_index"))
+    if acquisition.get("error") is not None:
+        yield from paths(acquisition["error"], "/acquisition/error", ("hop_index",))
+    exchange_fields = (
         "effective_url", "method", "sent_headers", "remote_ip", "http_version", "status",
         "header_blocks", "body", "transferred_bytes", "decoded_bytes", "retained_bytes",
         "header_bytes_encountered", "header_bytes_retained", "tls", "timings",
-        "verification", "protocol", "cipher", "certificate_sha256",
-        *(field.name for field in fields(Timings)),
-    },
-    "redirects": {"proposed_url", "next_exchange_index"},
-}
+    )
+    for index, exchange in enumerate(manifest["exchanges"]):
+        prefix = f"/exchanges/{index}"
+        yield from paths(exchange, prefix, exchange_fields)
+        for block_index, block in enumerate(exchange["header_blocks"] or ()):
+            yield from paths(block, f"{prefix}/header_blocks/{block_index}", ("status",))
+        if exchange["tls"] is not None:
+            yield from paths(exchange["tls"], f"{prefix}/tls",
+                             ("verification", "protocol", "cipher", "certificate_sha256"))
+        if exchange["timings"] is not None:
+            yield from paths(exchange["timings"], f"{prefix}/timings", (field.name for field in fields(Timings)))
+    for index, redirect in enumerate(manifest["redirects"]):
+        yield from paths(redirect, f"/redirects/{index}", ("proposed_url", "next_exchange_index"))
 
 
 def _check_missing(manifest, missing):
-    for section, names in _NULLABLE.items():
-        for path in null_paths(manifest[section], f"/{section}"):
-            if path.rsplit("/", 1)[-1] in names:
-                require(path in missing)
+    require(all(path in missing for path in _missing_paths(manifest)))
+    for path, reason in missing.items():
+        require(path.startswith("/") and reason in get_args(MissingReason))
+        value = manifest
+        for segment in path[1:].split("/"):
+            require(re.search(r"~(?![01])", segment) is None)
+            key = segment.replace("~1", "/").replace("~0", "~")
+            if isinstance(value, dict):
+                require(key in value)
+                value = value[key]
+            elif isinstance(value, list):
+                require(len(key) <= len(str(len(value))) and re.fullmatch(r"0|[1-9][0-9]*", key))
+                require(int(key) < len(value))
+                value = value[int(key)]
+            else:
+                raise EvidenceError("invalid_manifest")
+        require(value is None)
 
 
 def decode_manifest(data: bytes, evidence_id: str) -> dict:

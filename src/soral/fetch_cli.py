@@ -283,16 +283,18 @@ def _run_fetch(args, acquire, request, batch, concurrency, writer):
     completion = 0
     notified_stop = False
 
-    def process(target, index, result):
+    def process(target, index, result, stop_scheduling):
         nonlocal completion, notified_stop
         evidence, code = persist(target, index, result, completion)
         completion += 1
+        if writer.exhausted:
+            stop_scheduling()
         if writer.exhausted and not notified_stop:
             print("soral fetch: evidence budget reached. Scheduling stopped. Active results will be reported.",
                   file=sys.stderr)
             notified_stop = True
         emit(result, evidence)
-        return code, writer.exhausted
+        return code
 
     code = run_batch(_batch_requests(args, request), acquire, emit, finish_output, concurrency, cancel,
                      process=process if writer is not None else None)

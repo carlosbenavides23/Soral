@@ -107,6 +107,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path
+        if path in {"/status-000", "/status-099"}:
+            self.close_connection = True
+            code = path.removeprefix("/status-").encode("ascii")
+            self.wfile.write(b"HTTP/1.1 " + code + b" Fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return
         if path == "/chunked":
             self.close_connection = True
             self.wfile.write(EARLY + CHUNKED + b"3\r\nabc\r\n0\r\n" + TRAILER)

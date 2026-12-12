@@ -4,7 +4,9 @@ from hashlib import sha256
 import os
 from uuid import uuid4
 
-from .evidence import CHUNK, VERSION, DEFAULT_BUDGET, EvidenceError, build_manifest, encode_manifest
+from .evidence import (
+    CHUNK, VERSION, DEFAULT_BUDGET, EvidenceError, build_manifest, decode_manifest, encode_manifest,
+)
 from .evidence_fs import (
     check_publication, directory, discard_stage, exclusive_rename, io_error, root_directory, write_file,
 )
@@ -36,6 +38,7 @@ class EvidenceWriter:
         manifest, bodies = build_manifest(request, result, evidence_id, self.run_id,
                                           input_index, completion_index)
         data = encode_manifest(manifest)
+        decode_manifest(data, evidence_id)
         checksum = sha256(data).hexdigest().encode("ascii") + b"\n"
         size = len(data) + len(checksum) + sum(map(len, bodies.values()))
         if size > self.remaining:

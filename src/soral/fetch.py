@@ -4,14 +4,15 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from threading import Event, Semaphore
 from time import monotonic
-from urllib.parse import urljoin
 
 from . import __version__
-from .acquisition import AcquisitionError, AcquisitionRequest, AcquisitionResult, Exchange, ObservedExchange, Redirect
+from .acquisition import (
+    REDIRECT_STATUSES, AcquisitionError, AcquisitionRequest, AcquisitionResult,
+    Exchange, ObservedExchange, Redirect, redirect_destination,
+)
 from .destination import DestinationError, authorize, parse_destination
 from .http_transport import TransportUnavailable, exchange, load_transport, transport_provenance
 
-REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 RESERVED_HEADERS = {
     "connection", "content-length", "expect", "host", "http2-settings", "keep-alive",
     "te", "trailer", "transfer-encoding", "upgrade",
@@ -115,15 +116,7 @@ def fetch(
         if current.status not in REDIRECT_STATUSES or not (locations := _locations(current)):
             return finish()
 
-        location = locations[0]
-        try:
-            if len(locations) != 1 or not location or "\\" in location or any(
-                c.isspace() or ord(c) < 32 or ord(c) == 127 for c in location
-            ):
-                raise ValueError
-            target = urljoin(destination.url, location)
-        except ValueError:
-            target = None
+        target = redirect_destination(destination.url, locations)
 
         if settings.redirect_mode == "never":
             redirects.append(Redirect(destination.url, current.status, target, "not_followed", "non_interactive"))

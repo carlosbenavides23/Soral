@@ -17,6 +17,7 @@ from soral.acquisition import (
     AcquisitionError, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
     Exchange, HeaderBlock, ObservedExchange, Redirect, Timings, TLSInfo, TransportProvenance,
 )
+from soral.destination import parse_destination
 from soral.evidence import CHUNK, MAX_MANIFEST, EvidenceError, decode_manifest, encode_manifest
 from soral.evidence_fs import write_all, write_file
 from soral.evidence_reader import EvidenceReader, EvidenceRecord
@@ -30,24 +31,28 @@ REQUEST = AcquisitionRequest(URL, "GET", "Fixture", (("Authorization", "request-
 PRODUCER = TransportProvenance("7.49.1", "8.24.0", "test", ("1.1",))
 
 
-def result(body=BODY, *, complete=True, error=None, method="GET", status=200):
+def result(body=BODY, *, complete=True, error=None, method="GET", status=200, url=URL):
+    requested = parse_destination(url).url
+    decoded = None if body is None else len(body)
+    if body == b"" and not complete:
+        decoded = 1  # The body callback was reached but the retained budget was zero.
     exchange = Exchange(
-        URL, URL, method, (("Cookie", "sent-secret"),), "192.0.2.10", "1.1", status,
+        requested, requested, method, (("Cookie", "sent-secret"),), "192.0.2.10", "1.1", status,
         (HeaderBlock(103, (("Link", "/preload"),), "interim"),
          HeaderBlock(status, (("Set-Cookie", "id=one"), ("Set-Cookie", "id=two")), "final"),
          HeaderBlock(None, (("X-Trailer", "value"),), "trailer")),
-        body, complete, 88 if complete else None, None if body is None else len(body),
+        body, complete, decoded if complete else None, decoded,
         160, 160, TLSInfo("verified", certificate_sha256=("a" * 64,)), Timings(1.1, 2.2, 3.3, 4.4),
     )
     missing = {"/response/tls/protocol": "unsupported", "/response/tls/cipher": "unsupported"}
-    return AcquisitionResult(URL, START, 6.2, exchange, error=error, missing=missing,
+    return AcquisitionResult(url, START, 6.2, exchange, error=error, missing=missing,
                              history=(ObservedExchange(0, exchange, missing),),
                              selected_exchange_index=0, producer=PRODUCER)
 
 
-def publish(root, value=None, **options):
+def publish(root, value=None, *, request=REQUEST, **options):
     with EvidenceWriter.open(root, **options) as writer:
-        return writer.save(REQUEST, result() if value is None else value)["id"]
+        return writer.save(request, result() if value is None else value)["id"]
 
 
 def rewrite(folder, transform):
@@ -95,7 +100,7 @@ class EvidenceStoreTests(unittest.TestCase):
             with self.subTest(body=body, error=error):
                 value = result(body, complete=complete, error=error,
                                method="HEAD" if complete and not body else "GET")
-                item = publish(self.root, value)
+                item = publish(self.root, value, request=replace(REQUEST, method=value.response.method))
                 manifest = self.check(item)
                 self.assertEqual(manifest["acquisition"]["outcome"], value.outcome)
                 self.assertEqual(manifest["exchanges"][0]["retained_bytes"], value.response.retained_bytes)
@@ -114,14 +119,15 @@ class EvidenceStoreTests(unittest.TestCase):
     def test_prior_selected_response_and_later_failed_exchange(self):
         first = result(body=b"go", status=302).response
         destination = "https://second.invalid/"
+        first = replace(first, header_blocks=(HeaderBlock(302, (("Location", destination),), "final"),))
         second = Exchange(destination, tls=TLSInfo("failed"), timings=Timings(connect_ms=4))
         failed = replace(
             result(), response=first, error=AcquisitionError("tls_verification", "tls", 1),
-            redirects=(Redirect(URL, 302, destination, "followed", "automatic"),),
+            redirects=(Redirect(first.requested_url, 302, destination, "followed", "automatic"),),
             history=(ObservedExchange(0, first, {}),
                      ObservedExchange(1, second, {"/response/tls/cipher": "unsupported"})),
         )
-        item = publish(self.root, failed)
+        item = publish(self.root, failed, request=replace(REQUEST, settings=replace(REQUEST.settings, redirect_mode="follow")))
         manifest = self.check(item)
         self.assertEqual(manifest["acquisition"]["outcome"], "partial")
         self.assertEqual(manifest["acquisition"]["selected_exchange_index"], 0)
@@ -141,7 +147,7 @@ class EvidenceStoreTests(unittest.TestCase):
         self.assertEqual(exchange["header_blocks"][1]["headers"],
                          [["Set-Cookie", "id=one"], ["Set-Cookie", "id=two"]])
         self.assertEqual(exchange["header_blocks"][2]["headers"], [["X-Trailer", "value"]])
-        self.assertEqual(exchange["transferred_bytes"], 88)
+        self.assertEqual(exchange["transferred_bytes"], len(BODY))
         self.assertEqual(exchange["timings"]["tls_ms"], 2.2)
         self.assertEqual(manifest["producer"]["http_versions"], ["1.1"])
         folder = self.root / item
@@ -188,6 +194,71 @@ class EvidenceStoreTests(unittest.TestCase):
         item = publish(self.root)
         rewrite(self.root / item, lambda d: d.update(optional_future={"unknown": None}))
         self.assertEqual(self.check(item)["optional_future"], {"unknown": None})
+
+    def test_contradictory_manifests_fail_with_matching_digests(self):
+        def block_redirect(data):
+            entry = data["exchanges"][0]
+            target = "https://blocked.invalid/"
+            entry["status"] = 302
+            final = entry["header_blocks"][1]
+            final.update(status=302, headers=[["Location", target]])
+            data["request"]["settings"]["redirect_mode"] = "follow"
+            data["redirects"].append({
+                "source_url": entry["requested_url"], "status": 302, "proposed_url": target,
+                "decision": "blocked", "reason": "blocked_by_policy",
+                "source_exchange_index": 0, "next_exchange_index": None,
+            })
+            data["missing"]["/redirects/0/next_exchange_index"] = "unavailable"
+
+        transforms = {
+            "exchange status contradicts final status": lambda d: d["exchanges"][0].update(status=403),
+            "complete response has no status": lambda d: (
+                d["exchanges"][0].update(status=None, header_blocks=[]),
+                d["missing"].update({"/exchanges/0/status": "unavailable"}),
+                d["missing"].pop("/exchanges/0/header_blocks/2/status"),
+            ),
+            "unsupported method": lambda d: d["exchanges"][0].update(method="POST"),
+            "observed method differs from configured": lambda d: d["exchanges"][0].update(method="OPTIONS"),
+            "TLS verification contradicts configuration": lambda d: d["exchanges"][0]["tls"].update(verification="disabled"),
+            "identity response has zero transferred bytes": lambda d: d["exchanges"][0].update(transferred_bytes=0),
+            "missing reason points at present field": lambda d: d["missing"].update({"/exchanges/0/status": "unavailable"}),
+            "nonexistent missing pointer": lambda d: d["missing"].update({"/exchanges/9/status": "unavailable"}),
+            "invalid pointer escaping": lambda d: d["missing"].update({"/producer/~2": "unavailable"}),
+            "missing reason omitted": lambda d: d["missing"].pop("/exchanges/0/tls/cipher"),
+            "blocked redirect has no policy failure": block_redirect,
+        }
+        for name, transform in transforms.items():
+            with self.subTest(name=name):
+                item = publish(self.root)
+                rewrite(self.root / item, transform)
+                self.rejects("invalid_manifest", lambda: self.check(item))
+
+        item = publish(self.root)
+        rewrite(self.root / item, lambda d: d["producer"].update(future={"libcurl": None}))
+        self.assertEqual(self.check(item)["producer"]["future"], {"libcurl": None})
+
+    def test_writer_rejects_invalid_observations_before_publication(self):
+        value = result()
+        inconsistent = replace(value.response, status=403)
+        value = replace(value, response=inconsistent,
+                        history=(replace(value.history[0], exchange=inconsistent),))
+        with EvidenceWriter.open(self.root) as writer:
+            self.rejects("invalid_manifest", lambda: writer.save(REQUEST, value))
+            self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_oversized_snapshot_rejected_before_allocation_and_verify_still_works(self):
+        data = b"x" * (CHUNK + 1)
+        item = publish(self.root, result(data))
+        with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+            with patch("soral.evidence_reader.TemporaryFile") as create:
+                def over_limit():
+                    with record.verified_body(max_read_bytes=CHUNK):
+                        self.fail("An over-limit snapshot became readable")
+                self.rejects("snapshot_limit", over_limit)
+                self.assertEqual(list(record.verify_artifacts()), ["000000.bin"])
+                create.assert_not_called()
+            with record.verified_body(max_read_bytes=len(data)) as body:
+                self.assertEqual(b"".join(iter(body.read, b"")), data)
 
     def test_membership_sizes_and_artifact_digest(self):
         item = publish(self.root)
@@ -330,8 +401,8 @@ with EvidenceWriter.open(sys.argv[1]) as writer:
                 path = self.root / item / "bodies/000000.bin"
                 check_body = EvidenceRecord._check_body
 
-                def change_source(*args):
-                    check_body(*args)
+                def change_source(*args, **kwargs):
+                    check_body(*args, **kwargs)
                     replacement = path.with_suffix(".changed")
                     write_file_for_test(replacement, b"X" * len(data))
                     replacement.replace(path)

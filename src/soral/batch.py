@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from queue import Empty, Full, Queue
 import signal
-from threading import Event, Thread, current_thread, main_thread
+from threading import Event, Lock, Thread, current_thread, main_thread
 
 from .acquisition import AcquisitionRequest, AcquisitionResult
 
@@ -16,7 +16,7 @@ def run_batch(
     concurrency: int,
     cancel: Event,
     *,
-    process: Callable[[AcquisitionRequest, int, AcquisitionResult], tuple[int, bool]] | None = None,
+    process: Callable[[AcquisitionRequest, int, AcquisitionResult, Callable[[], None]], int] | None = None,
 ) -> int:
     # One unread target can wait while results are delivered, even if stdin stalls.
     incoming: Queue[tuple[int, AcquisitionRequest]] = Queue(maxsize=1)
@@ -25,6 +25,7 @@ def run_batch(
     wake = Event()
     interrupted = False
     input_error = None
+    input_lock = Lock()
     producer_done = Event()
     stop_input = Event()
     budget_stopped = False
@@ -52,7 +53,9 @@ def run_batch(
                 if stop_input.is_set():
                     return
         except Exception as exc:
-            input_error = exc
+            with input_lock:
+                if not stop_input.is_set():
+                    input_error = exc
         finally:
             producer_done.set()
             wake.set()
@@ -72,6 +75,15 @@ def run_batch(
     source_done = False
     outcomes: set[int] = set()
     reader = Thread(target=feed, name="soral-input", daemon=True)
+
+    def stop_scheduling():
+        nonlocal source_done, budget_stopped
+        with input_lock:
+            if not source_done:
+                budget_stopped = not (producer_done.is_set() and incoming.empty())
+                source_done = True
+                stop_input.set()
+
     try:
         with ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="soral-fetch") as pool:
             reader.start()
@@ -94,12 +106,7 @@ def run_batch(
                                 emit(result)
                                 outcomes.add(result.exit_code)
                             else:
-                                code, stop = process(target, index, result)
-                                outcomes.add(code)
-                                if stop and not source_done:
-                                    budget_stopped = not (producer_done.is_set() and incoming.empty())
-                                    source_done = True
-                                    stop_input.set()
+                                outcomes.add(process(target, index, result, stop_scheduling))
                             # Do not keep an emitted acquisition alive while awaiting input.
                             del result, target
                         continue

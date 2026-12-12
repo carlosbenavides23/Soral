@@ -126,6 +126,20 @@ class NativeEvidenceTests(unittest.TestCase):
                     self.assertTrue(all("evidence" not in row for row in rows))
             self.assertEqual(sum(entry[0] == "/last" for entry in origin.seen), 2)
 
+    def test_rejected_status_line_remains_an_observation(self):
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            for status in (0, 99):
+                with self.subTest(status=status):
+                    item = self.capture(f"{base}/status-{status:03d}", code=3)
+                    with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                        self.assertEqual(record.manifest["acquisition"]["error"]["code"], "invalid_response")
+                        exchange = record.exchange()
+                        self.assertIsNone(exchange["status"])
+                        self.assertEqual(exchange["header_blocks"][0]["status"], status)
+                        self.assertFalse(exchange["complete"])
+                        self.assertEqual(list(record.verify_artifacts()), [])
+
     def test_storage_warning_is_independent_of_request_notice(self):
         conf = Path(self.env["SORAL_CONFIG_HOME"]) / "soral"
         conf.mkdir()

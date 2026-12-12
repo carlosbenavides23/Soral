@@ -8,7 +8,7 @@ import sys
 
 from .acquisition_output import _safe_headers, _safe_token, safe_url
 from .contracts import render, sanitize
-from .evidence import CHUNK, ID, VERSION, EvidenceError, null_paths
+from .evidence import CHUNK, DEFAULT_READ_BUDGET, ID, VERSION, EvidenceError, null_paths
 from .evidence_reader import EvidenceReader
 
 
@@ -29,6 +29,8 @@ def add_evidence_arguments(parser):
             command.add_argument("--hop", type=int, metavar="INDEX")
             command.add_argument("--verbose", action="store_true")
             command.add_argument("--body", action="store_true")
+            command.add_argument("--max-read-bytes", type=int, default=DEFAULT_READ_BUDGET, metavar="BYTES",
+                                 help="maximum temporary snapshot size for --body (default: 1 GiB)")
         else:
             command.add_argument("id", nargs="?", metavar="EVIDENCE_ID")
 
@@ -42,9 +44,8 @@ def _timestamp(value):
     return datetime.fromisoformat(value).isoformat()
 
 
-def _summary(record):
+def _summary(record, selected):
     manifest = record.manifest
-    selected = record.exchange()
     acquisition = manifest["acquisition"]
     return _record(
         "evidence_summary", evidence_id=manifest["evidence_id"], run_id=manifest["run_id"],
@@ -87,7 +88,7 @@ def _exchange_view(entry):
 
 def _show_view(record, selected, body_verified):
     manifest = record.manifest
-    view = _summary(record)
+    view = _summary(record, selected)
     view.update(kind="evidence_detail", saved_at=_timestamp(manifest["saved_at"]),
                 integrity="manifest_and_body_valid" if body_verified else "manifest_valid")
     producer = manifest["producer"]
@@ -209,14 +210,14 @@ def _show(reader, args):
             if not args.body:
                 record.check_membership()
             selected = record.exchange(args.hop)
-            body_context = record.verified_body(args.hop) if args.body else nullcontext()
+            body_context = (
+                record.verified_body(args.hop, max_read_bytes=args.max_read_bytes)
+                if args.body else nullcontext()
+            )
             with body_context as stream:
                 data = _show_view(record, selected, stream is not None)
                 if args.format == "text":
-                    summary = dict(data)
-                    if selected is not None:
-                        summary.update(http_status=selected["status"], retained_bytes=selected["retained_bytes"])
-                    print(_summary_text(summary))
+                    print(_summary_text(data))
                     print(f"  Integrity        {data['integrity']}")
                     if selected is not None:
                         print(f"  Exchange         {selected['hop_index']}")
@@ -235,17 +236,50 @@ def _show(reader, args):
                             data["body"] = None
                         print(render(data, args.format))
                     else:
-                        formatted = render(data, args.format)
-                        print(formatted[:-1] + ', "body": {"encoding": "base64", "data": "',
-                              end="")
-                        _write_base64(stream)
-                        size = selected["retained_bytes"]
-                        complete = json.dumps(selected["complete"])
-                        print(f'", "retained_bytes": {size}, "complete": {complete}}}}}')
+                        return _show_structured_body(data, stream, selected, args.format)
         return 0
     except EvidenceError as exc:
         _single_error(args, exc)
         return 1
+
+
+def _show_structured_body(data, stream, selected, fmt):
+    size = selected["retained_bytes"]
+    chunk_size = CHUNK - CHUNK % 3
+
+    def read_chunk(remaining):
+        expected = min(remaining, chunk_size)
+        try:
+            chunk = stream.read(expected)
+        except OSError:
+            raise EvidenceError("evidence_unreadable") from None
+        if len(chunk) != expected:
+            raise EvidenceError("evidence_unreadable")
+        return chunk
+
+    # A failure before output starts can still use the usual error object.
+    chunk = read_chunk(size)
+    formatted = render(data, fmt)
+    sys.stdout.write(formatted[:-1] + ', "body": {"encoding": "base64", "data": "')
+    delivered = 0
+    while chunk:
+        sys.stdout.write(b64encode(chunk).decode("ascii"))
+        delivered += len(chunk)
+        if delivered == size:
+            break
+        try:
+            chunk = read_chunk(size - delivered)
+        except EvidenceError as exc:
+            # Stdout already contains verified bytes. Close this same result
+            # with an explicit delivery failure rather than a second object.
+            failure = render({"status": "invalid", "error": exc.view()}, fmt)
+            print(f'", "delivered_bytes": {delivered}, "delivery_complete": false}}, ' + failure[1:])
+            print(f"soral evidence: {exc}", file=sys.stderr)
+            return 1
+
+    complete = json.dumps(selected["complete"])
+    print(f'", "retained_bytes": {size}, "complete": {complete}}}}}')
+    return 0
 
 
 def _single_error(args, exc):
@@ -272,7 +306,7 @@ def _collection(reader, args):
                     with reader.record(evidence_id) as record:
                         if args.run and record.manifest["run_id"] != args.run:
                             continue
-                        data = _summary(record)
+                        data = _summary(record, record.exchange())
                     valid = True
                     text = _summary_text(data) if args.format == "text" else ""
                 except EvidenceError as exc:
@@ -306,6 +340,9 @@ def run_evidence(args):
     hop = getattr(args, "hop", None)
     if hop is not None and hop < 0:
         print("soral evidence: --hop requires a nonnegative exchange index.", file=sys.stderr)
+        return 2
+    if getattr(args, "max_read_bytes", 0) < 0:
+        print("soral evidence: --max-read-bytes requires a nonnegative byte limit.", file=sys.stderr)
         return 2
     try:
         with EvidenceReader.open(args.directory) as reader:
