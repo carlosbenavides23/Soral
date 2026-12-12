@@ -8,7 +8,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Barrier, Event
 import unittest
 from unittest.mock import Mock, patch
@@ -242,6 +242,34 @@ class EvidenceCLITests(unittest.TestCase):
                         self.assertFalse(data["body"]["delivery_complete"])
                         delivered = data["body"]["delivered_bytes"]
                         self.assertEqual(b64decode(data["body"]["data"], validate=True), body[:delivered])
+
+    def test_snapshot_cleanup_failure_does_not_append_a_structured_result(self):
+        body = b"q" * (CHUNK + 1)
+        item = publish(self.root, result(body))
+
+        class FailedClose:
+            def __init__(self, **kwargs):
+                self.stream = TemporaryFile(**kwargs)
+
+            def __getattr__(self, name):
+                return getattr(self.stream, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.stream.close()
+                raise OSError(errno.EIO, "simulated-private-path")
+
+        for fmt in ("json", "jsonl"):
+            with self.subTest(fmt=fmt):
+                with patch("soral.evidence_reader.TemporaryFile", side_effect=FailedClose):
+                    code, stdout, stderr = self.offline("show", item, "--body", "--format", fmt)
+                self.assertEqual(code, 1)
+                self.assertEqual(len(stdout.splitlines()), 1)
+                self.assertEqual(b64decode(json.loads(stdout)["body"]["data"], validate=True), body)
+                self.assertIn("Evidence could not be read", stderr)
+                self.assertNotIn("simulated-private-path", stdout + stderr)
 
     def test_late_input_error_does_not_override_budget_stop(self):
         launched = Barrier(3)

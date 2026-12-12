@@ -12,7 +12,7 @@ from typing import get_args
 from . import __version__
 from .acquisition import (
     ERROR_MESSAGES, REDIRECT_STATUSES, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
-    Exchange, MissingReason, ObservedExchange, Phase, Timings, classify_outcome, redirect_destination,
+    Exchange, MissingReason, ObservedExchange, Timings, classify_outcome, redirect_destination,
 )
 from .destination import DestinationError, parse_destination
 
@@ -224,7 +224,39 @@ def _status(value):
     require(100 <= _count(value) <= 999)
 
 
-def _exchange(entry, request):
+def _header_history(blocks, status, error):
+    final_status = None
+    rejected_status = False
+    encodings = []
+    minimum_bytes = 0
+    for block in blocks:
+        require(not rejected_status)
+        kind, block_status = block["kind"], block["status"]
+        headers = block["headers"]
+        _headers(headers)
+        # Parsed fields omit whitespace and delimiters. They give only a lower bound.
+        minimum_bytes += sum(len(name) + 1 + len(value) for name, value in headers)
+        if block_status is None:
+            require(kind == "trailer" and final_status is not None and headers)
+            continue
+        require(final_status is None and _count(block_status) <= 999)
+        minimum_bytes += len("HTTP/1.1 000")
+        if block_status == 101 or block_status >= 200:
+            require(kind == "final")
+            final_status = block_status
+            encodings = [value.lower() for name, value in headers if name.lower() == "content-encoding"]
+        else:
+            require(kind == "interim")
+        # Capture retains these status lines before the transfer is rejected.
+        rejected_status = block_status < 100 or block_status == 101
+
+    require(status == final_status)
+    if rejected_status:
+        require(error == "invalid_response" or (status is None and error == "cancelled"))
+    return encodings, minimum_bytes
+
+
+def _exchange(entry, request, error, body_left, headers_left):
     for field in ("effective_url", "method", "remote_ip", "http_version"):
         _optional(entry[field], _string)
     _string(entry["requested_url"])
@@ -235,24 +267,9 @@ def _exchange(entry, request):
 
     status = entry["status"]
     _optional(status, _status)
-    final_status = None
-    encodings = []
-    for block in _optional(entry["header_blocks"], _list) or ():
-        kind, block_status = block["kind"], block["status"]
-        if block_status is not None:
-            # The adapter can retain a malformed 000–099 status before libcurl rejects it.
-            require(_count(block_status) <= 999)
-        _headers(block["headers"])
-        if block_status is None:
-            require(kind == "trailer")
-        elif block_status == 101 or block_status >= 200:
-            require(kind == "final")
-            final_status = block_status
-            encodings.extend(value.lower() for name, value in block["headers"]
-                             if name.lower() == "content-encoding")
-        else:
-            require(kind == "interim")
-    require(status == final_status)
+    code = error["code"] if error is not None else None
+    blocks = _optional(entry["header_blocks"], _list) or ()
+    encodings, minimum_headers = _header_history(blocks, status, code)
 
     for field in ("transferred_bytes", "decoded_bytes", "retained_bytes",
                   "header_bytes_encountered", "header_bytes_retained"):
@@ -260,18 +277,34 @@ def _exchange(entry, request):
     complete = _bool(entry["complete"])
     kept_headers, seen_headers = entry["header_bytes_retained"], entry["header_bytes_encountered"]
     if kept_headers is not None:
-        require(seen_headers is None or kept_headers <= seen_headers)
+        require(minimum_headers <= kept_headers <= headers_left)
+    if seen_headers is not None:
+        require(max(minimum_headers, kept_headers or 0) <= seen_headers)
+    if code == "header_limit":
+        require(seen_headers is not None and seen_headers > headers_left)
+    else:
+        require(seen_headers is None or seen_headers <= headers_left)
+    if error is not None and error["phase"] in ("destination", "connect", "tls"):
+        require(method is None and not blocks and seen_headers in (None, 0) and kept_headers in (None, 0))
     if complete:
-        require(method is not None and status is not None and status != 101)
-        require(kept_headers == seen_headers)
+        require(method is not None and status is not None)
+    if complete or code not in ("header_limit", "invalid_response"):
+        if kept_headers is not None and seen_headers is not None:
+            require(kept_headers == seen_headers)
 
     tls = _optional(entry["tls"], _dict)
+    secure = entry["requested_url"].startswith("https://")
+    if error is not None and error["phase"] == "tls":
+        require(secure)
+    if code == "tls_verification":
+        require(tls is not None and tls["verification"] == "failed")
     if tls is not None:
-        require(entry["requested_url"].startswith("https://"))
+        require(secure)
         verification = tls["verification"]
         require(verification in (None, "verified", "failed", "disabled"))
-        if verification in ("verified", "disabled"):
-            require(request["settings"]["verify_tls"] == (verification == "verified"))
+        if verification is not None:
+            require(request["settings"]["verify_tls"] == (verification != "disabled"))
+            require((verification == "failed") == (code == "tls_verification"))
         for field in ("protocol", "cipher"):
             _optional(tls[field], _string)
         for digest in _optional(tls["certificate_sha256"], _list) or ():
@@ -289,14 +322,20 @@ def _exchange(entry, request):
     require(complete or transferred is None)
     if method == "HEAD":
         require(decoded in (None, 0) and transferred in (None, 0))
+    if code == "body_limit":
+        require(body is not None and retained == body_left and decoded > retained)
     if body is not None:
         require(body["path"] == "bodies/" + artifact_name(entry["hop_index"]))
         require(body["representation"] == "decoded" and _bool(body["complete"]) == complete)
         require(_count(body["retained_bytes"]) == retained)
         _matches(DIGEST, body["sha256"])
-        require(retained <= decoded)
-        if complete:
+        require(status is not None and status != 101)
+        require(retained <= body_left)
+        if code != "body_limit":
             require(retained == decoded)
+        if not complete:
+            require(decoded > 0)
+        if complete:
             if not encodings or encodings == ["identity"]:
                 require(transferred == decoded)
             else:
@@ -321,7 +360,7 @@ def _check_redirects(exchanges, redirects, request, error):
     for hop, redirect in enumerate(redirects):
         require(_count(redirect["source_exchange_index"]) == hop and hop < len(exchanges))
         source = exchanges[hop]
-        require(source["complete"] and redirect["status"] in REDIRECT_STATUSES)
+        require(source["complete"] and _count(redirect["status"]) in REDIRECT_STATUSES)
         require(redirect["status"] == source["status"] and redirect["source_url"] == source["requested_url"])
         decision, reason = redirect["decision"], redirect["reason"]
         require(reason in _REDIRECT_REASONS.get(decision, ()))
@@ -340,6 +379,7 @@ def _check_redirects(exchanges, redirects, request, error):
                 require(reason == ("automatic" if mode == "follow" else "confirmed"))
                 if link is None:
                     require(error is not None and error["hop_index"] == hop + 1)
+                    require(error["code"] not in ("blocked_by_policy", "private_destination"))
                 continue
             require(error is not None and error["hop_index"] == hop + 1)
             require(error["phase"] == "destination" and error["code"] in ("blocked_by_policy", "private_destination"))
@@ -363,6 +403,55 @@ def _normalized_url(url):
         return parse_destination(url).url
     except DestinationError:
         raise EvidenceError("invalid_manifest") from None
+
+
+_ERROR_PHASES = {
+    "unsafe_request_header": {"setup"},
+    "transport_unavailable": {"setup"},
+    "blocked_by_policy": {"destination", "redirect"},
+    "private_destination": {"destination"},
+    "redirect_limit": {"redirect"},
+    "dns_error": {"destination"},
+    "tls_error": {"tls"},
+    "tls_verification": {"tls"},
+    "connection_error": {"connect", "transfer"},
+    "timeout": {"destination", "connect", "tls", "transfer"},
+    "premature_close": {"body"},
+    "body_limit": {"body"},
+    "header_limit": {"headers"},
+    "invalid_response": {"headers", "transfer"},
+    "cancelled": {"destination", "connect", "transfer"},
+}
+
+
+def _check_terminal(exchanges, redirects, error, settings):
+    if error is None:
+        require(exchanges and all(entry["complete"] for entry in exchanges))
+        return
+
+    code, phase = error["code"], error["phase"]
+    require(code in _ERROR_PHASES and phase in _ERROR_PHASES[code])
+    require(error["message"] == ERROR_MESSAGES[code])
+    hop = _optional(error["hop_index"], _count)
+    decision = redirects[-1]["decision"] if redirects else None
+    require(code != "private_destination" or not settings["allow_private"])
+    require(code != "unsafe_request_header" or not redirects)
+    if phase == "redirect":
+        expected = "limit" if code == "redirect_limit" else "invalid"
+        require(decision == expected and len(exchanges) == len(redirects))
+        require(hop == len(exchanges) - 1)
+    elif exchanges and not exchanges[-1]["complete"]:
+        # The failure belongs to the last observed exchange. Policy rejection
+        # discards the exchange, while a native DNS error can return one.
+        require(hop == len(exchanges) - 1)
+        require(phase != "setup" and (phase != "destination" or code == "dns_error"))
+    else:
+        # A completed source may be followed by a failed attempt with no exchange.
+        require(not exchanges or (
+            decision in ("followed", "blocked") and len(exchanges) == len(redirects)
+        ))
+        require(hop == len(exchanges) or (hop is None and not exchanges))
+        require(phase in ("setup", "destination") or (phase == "connect" and code in ("timeout", "cancelled")))
 
 
 def _validate(manifest, evidence_id):
@@ -402,40 +491,23 @@ def _validate(manifest, evidence_id):
     exchanges = _list(manifest["exchanges"])
     redirects = _list(manifest["redirects"])
     require(len(exchanges) <= len(redirects) + 1)
-    for hop, entry in enumerate(exchanges):
-        require(_count(entry["hop_index"]) == hop)
-        _exchange(entry, request)
-        target = request["original_url"] if hop == 0 else redirects[hop - 1]["proposed_url"]
-        require(entry["requested_url"] == _normalized_url(_string(target)))
-        if entry["complete"] and entry["status"] in REDIRECT_STATUSES and _location_headers(entry):
-            require(hop < len(redirects))
-    require(sum(entry["retained_bytes"] or 0 for entry in exchanges) <= settings["max_body_size"])
-    require(sum(entry["header_bytes_retained"] or 0 for entry in exchanges) <= settings["max_header_size"])
-    require(sum(entry["decoded_bytes"] or 0 for entry in exchanges if entry["complete"])
-            <= settings["max_body_size"])
-    require(sum(entry["header_bytes_encountered"] or 0 for entry in exchanges if entry["complete"])
-            <= settings["max_header_size"])
-
     acquisition = manifest["acquisition"]
     _timestamp(acquisition["started_at"])
     _optional(acquisition["elapsed_ms"], _number)
     error = acquisition.get("error")
-    code = None
-    if error is not None:
-        code = error["code"]
-        require(code in ERROR_MESSAGES and error["message"] == ERROR_MESSAGES[code])
-        require(error["phase"] in get_args(Phase))
-        hop = _optional(error["hop_index"], _count)
-        require(hop is None or hop <= len(redirects))
+    _check_terminal(exchanges, redirects, error, settings)
+
+    body_left, headers_left = settings["max_body_size"], settings["max_header_size"]
+    for hop, entry in enumerate(exchanges):
+        require(_count(entry["hop_index"]) == hop)
+        _exchange(entry, request, None if entry["complete"] else error, body_left, headers_left)
+        body_left -= entry["retained_bytes"] or 0
+        headers_left -= entry["header_bytes_encountered"] or entry["header_bytes_retained"] or 0
+        target = request["original_url"] if hop == 0 else redirects[hop - 1]["proposed_url"]
+        require(entry["requested_url"] == _normalized_url(_string(target)))
+        if entry["complete"] and entry["status"] in REDIRECT_STATUSES and _location_headers(entry):
+            require(hop < len(redirects))
     _check_redirects(exchanges, redirects, request, error)
-    if error is None:
-        require(exchanges and all(entry["complete"] for entry in exchanges))
-    elif exchanges and not exchanges[-1]["complete"] and hop is not None:
-        require(hop == len(exchanges) - 1)
-    elif exchanges and exchanges[-1]["complete"]:
-        require(redirects and redirects[-1]["decision"] in ("blocked", "followed", "invalid", "limit"))
-    if code == "redirect_limit":
-        require(redirects and redirects[-1]["decision"] == "limit")
 
     def has_data(entry):
         return bool(entry["retained_bytes"] or any(
@@ -448,7 +520,8 @@ def _validate(manifest, evidence_id):
             expected = index
     require(selected == expected)
     selected_entry = exchanges[selected] if selected is not None else None
-    outcome = classify_outcome(code, complete=bool(selected_entry and selected_entry["complete"]),
+    outcome = classify_outcome(error["code"] if error is not None else None,
+                               complete=bool(selected_entry and selected_entry["complete"]),
                                has_data=bool(selected_entry and has_data(selected_entry)))
     require(acquisition["outcome"] == outcome)
     _check_missing(manifest, _dict(manifest["missing"]))

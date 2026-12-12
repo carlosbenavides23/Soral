@@ -34,8 +34,8 @@ PRODUCER = TransportProvenance("7.49.1", "8.24.0", "test", ("1.1",))
 def result(body=BODY, *, complete=True, error=None, method="GET", status=200, url=URL):
     requested = parse_destination(url).url
     decoded = None if body is None else len(body)
-    if body == b"" and not complete:
-        decoded = 1  # The body callback was reached but the retained budget was zero.
+    if error is not None and error.code == "body_limit":
+        decoded += 1  # The last callback delivered more than the remaining budget.
     exchange = Exchange(
         requested, requested, method, (("Cookie", "sent-secret"),), "192.0.2.10", "1.1", status,
         (HeaderBlock(103, (("Link", "/preload"),), "interim"),
@@ -100,7 +100,10 @@ class EvidenceStoreTests(unittest.TestCase):
             with self.subTest(body=body, error=error):
                 value = result(body, complete=complete, error=error,
                                method="HEAD" if complete and not body else "GET")
-                item = publish(self.root, value, request=replace(REQUEST, method=value.response.method))
+                request = replace(REQUEST, method=value.response.method)
+                if error is not None and error.code == "body_limit":
+                    request = replace(request, settings=replace(request.settings, max_body_size=len(body)))
+                item = publish(self.root, value, request=request)
                 manifest = self.check(item)
                 self.assertEqual(manifest["acquisition"]["outcome"], value.outcome)
                 self.assertEqual(manifest["exchanges"][0]["retained_bytes"], value.response.retained_bytes)
@@ -110,7 +113,7 @@ class EvidenceStoreTests(unittest.TestCase):
                     with record.verified_body() as stream:
                         self.assertEqual(None if stream is None else stream.read(), body)
         for code, phase in (("dns_error", "destination"), ("blocked_by_policy", "destination"),
-                            ("transport_unavailable", "setup"), ("tls_error", "tls")):
+                            ("transport_unavailable", "setup"), ("timeout", "connect")):
             failed = AcquisitionResult(URL, START, error=AcquisitionError(code, phase))
             manifest = self.check(publish(self.root, failed))
             self.assertEqual(manifest["exchanges"], [])

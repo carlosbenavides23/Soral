@@ -46,6 +46,31 @@ This document is **not sufficient proof** that a feature exists. The continuing 
 
 ## Session log
 
+### 2026-12-12 — D-018 corrections after independent re-review
+
+The owner authorized D18-R02-A, D18-R02-B and D18-R09 from the re-review of `502f004` on `feature/evidence-storage`. The module remains `awaiting_review`. The commit containing this entry is the corrected checkpoint.
+
+- **D18-R02-A.** `src/soral/evidence.py` checks terminal error codes and phases against the relevant exchange or the failed attempt following a redirect. It also relates TLS verification state to HTTPS, request settings and the terminal error. Native tests saved successful and rejected TLS redirects. Offline verification rejected rehashed copies that claimed a blocked destination after its completed response, failed TLS verification under `--insecure`, or a conflicting failure phase, hop or TLS state.
+- **D18-R02-B.** The same validator checks header block order and header count lower bounds, integer redirect statuses and cumulative transfer accounting. Native records preserved decoded and retained counts during real body and header cutoff, including a zero-byte prefix on the second hop. Rehashed copies with inconsistent counts, misplaced or extra status blocks, and floating-point redirect statuses were rejected. The writer runs this validator before publication. `tests/test_evidence_native.py` and `tests/test_evidence_store.py` cover native records and synthetic contract cases.
+- **D18-R09.** `src/soral/evidence_cli.py` records when `show` has emitted its structured result. An injected snapshot close failure returned exit 1, preserved one parseable JSON or JSONL record with the exact verified body, and reported a safe error on stderr. Initial and mid-delivery read failure regressions also passed. The fault regression is in `tests/test_evidence_cli.py`.
+
+#### Execution record
+
+Python 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10 on Linux. All active fixtures ran in fresh loopback-only namespaces. Tests and CLI probes used temporary roots.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up && export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 && .venv/bin/python -B -W always::ResourceWarning -m unittest discover -s tests -v'
+unshare -Urn sh -ec 'ip link set lo up && export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src && .venv/bin/python -B "$1"' sh /tmp/soral-d018-final.Bhfoafvf/probe.py
+PYTHONPATH=src .venv/bin/python -B -S -m soral evidence verify /tmp/d018-rereview.t3kHiNYG/records --format json
+git diff --check
+```
+
+The integrated suite passed all **83 tests**, including **22 native**. The CLI probe saved and verified **8 records and 7 artifacts**. It exercised an OPTIONS redirect with interim headers and trailers, a header limit reached at the trailer delimiter, a malformed trailer with a retained body prefix, a lone 103, and 103 followed by rejected 099 and 101 status lines. It verified a 96,000-byte binary body with an exact snapshot ceiling and refused a ceiling one byte lower without disclosing the body. Rehashed copies accepted a compatible optional null with an escaped pointer and rejected a misplaced trailer and a false historical outcome. Offline verification with site packages disabled accepted all 15 genuine HTTP records preserved from the review of `502f004`.
+
+The probe also observed that this libcurl build can report a response complete after EOF follows a final status and field without a blank-line terminator. Evidence preserves the transport's completion and parsed observations. The codec has no raw header delimiters from which to reconstruct wire validity. A recomputed digest can accompany a contradictory record, which is why the tests confirm semantic rejection through the normal reader. These checks do not establish provenance or authenticity. Wider native-build coverage, physical power loss, artifacts larger than 1 GiB and real snapshot close faults were outside this validation.
+
+The targeted checks support fidelity, semantic integrity and structured-output framing for the reported findings. The integrated suite also exercised applicable persistence, filesystem, privacy, limits and acquisition compatibility regressions. Independent review of the corrected checkpoint is the next step. Final approval remains with the project owner.
+
 ### 2026-12-12 — D-018 corrective checkpoint for independent re-review
 
 The owner authorized all eight independent review findings from `b477cdd` on `feature/evidence-storage`, including the narrow transport error-classification correction to the approved HTTP Acquisition module. Milestones `3143a7f` and `b55a84a` contain the executable changes and regressions. The module remains `awaiting_review`. The owner retains the approval decision.
@@ -53,7 +78,7 @@ The owner authorized all eight independent review findings from `b477cdd` on `fe
 | Finding | Correction and observed result |
 | --- | --- |
 | D18-R01 | Resolve the supported PycURL reply error alias and classify unsupported HTTP response codes after request transmission. Native refusal produced structured single and redirected results, preserved the earlier 302 and let a batch save all three acquisitions. The same batch continued without saving. |
-| D18-R02 | Validate v1 semantics before publication and on read. Check exchange status and method, completion, representation and accounting, redirect links and outcomes, TLS verification and missing pointers. Recomputed digests could not validate contradictory fields. Compatible optional nested nulls stayed inert. |
+| D18-R02 | Validate v1 semantics before publication and on read. Check exchange status and method, completion, representation and accounting, redirect links and outcomes, TLS verification and missing pointers. The exercised contradictions were rejected with recomputed digests. Independent re-review found additional contradictions, addressed in the entry above. Compatible optional nested nulls stayed inert. |
 | D18-R03 | Protect record directories and their descendants during the anchored writer path walk. A nested CLI save failed before any HTTP request, created no directory and left original file digests and verification intact. |
 | D18-R04 | Enforce an independent 1 GiB snapshot limit before allocation and throughout copying, with `evidence show --max-read-bytes` as the override. Exact-fit display worked, one byte under the required size failed without a body, and `verify` stayed incremental. |
 | D18-R05 | Close producer input under the same lock used to accept input errors. An error recorded before budget exhaustion retained exit 2. A malformed line supplied after the stop left exit 3, allowed the active save and started no later target. |

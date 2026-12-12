@@ -205,6 +205,8 @@ def _write_text_body(stream):
 
 
 def _show(reader, args):
+    output_committed = False
+    code = 0
     try:
         with reader.record(args.id) as record:
             if not args.body:
@@ -236,10 +238,14 @@ def _show(reader, args):
                             data["body"] = None
                         print(render(data, args.format))
                     else:
-                        return _show_structured_body(data, stream, selected, args.format)
-        return 0
+                        code = _show_structured_body(data, stream, selected, args.format)
+                    output_committed = True
+        return code
     except EvidenceError as exc:
-        _single_error(args, exc)
+        if output_committed:
+            print(f"soral evidence: {exc}", file=sys.stderr)
+        else:
+            _single_error(args, exc)
         return 1
 
 

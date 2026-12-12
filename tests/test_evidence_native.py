@@ -3,14 +3,17 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 from soral.evidence_reader import EvidenceReader
+from test_evidence_store import rewrite
 from test_transport import BODY, COMPRESSED, serving
 
 
@@ -37,6 +40,57 @@ class NativeEvidenceTests(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertEqual(data["evidence"]["status"], "saved")
         return data["evidence"]["id"]
+
+    def rejects_edit(self, evidence_id, edit):
+        # Exercise actual offline verification with a matching manifest digest.
+        with TemporaryDirectory() as root:
+            record = Path(root) / evidence_id
+            shutil.copytree(Path(self.root) / evidence_id, record)
+            rewrite(record, edit)
+            proc = subprocess.run([sys.executable, "-m", "soral", "evidence", "verify",
+                                   root, evidence_id, "--format", "json"], env=self.env,
+                                  capture_output=True, text=True, timeout=8)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["errors"][0]["code"], "invalid_manifest")
+
+    def test_terminal_error_and_tls_consistency(self):
+        cert, key = (Path(self.env["SORAL_CONFIG_HOME"]) / name for name in ("cert.pem", "key.pem"))
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+            "-keyout", str(key), "-out", str(cert),
+        ], check=True, capture_output=True)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert, key)
+        with serving() as origin, serving(tls=tls) as target:
+            url = f"http://127.0.0.1:{origin.server_port}/foreign"
+            origin.foreign = f"https://127.0.0.1:{target.server_port}/body"
+            failed = self.capture(url, "--follow", code=3)
+            self.assertEqual(target.seen, [])
+            complete = self.capture(url, "--follow", "--insecure")
+            with EvidenceReader.open(self.root) as reader:
+                for item, verification, selected in ((failed, "failed", 0), (complete, "disabled", 1)):
+                    with reader.record(item) as record:
+                        self.assertEqual(record.manifest["exchanges"][1]["tls"]["verification"], verification)
+                        self.assertEqual(record.manifest["acquisition"]["selected_exchange_index"], selected)
+                        self.assertEqual(len(list(record.verify_artifacts())), selected + 1)
+
+        def destination_rejected(data):
+            data["request"]["settings"]["allow_private"] = False
+            data["acquisition"].update(outcome="failed", error={
+                "code": "private_destination", "phase": "destination", "hop_index": 1,
+                "message": "Private or local destination blocked. Use --allow-private to permit it explicitly.",
+            })
+
+        for item, edit in (
+            (complete, destination_rejected),
+            (complete, lambda d: d["exchanges"][1]["tls"].update(verification="failed")),
+            (failed, lambda d: d["acquisition"]["error"].update(phase="transfer")),
+            (failed, lambda d: d["acquisition"]["error"].update(hop_index=0)),
+            (failed, lambda d: d["exchanges"][1]["tls"].update(verification="verified")),
+        ):
+            with self.subTest(item=item, edit=edit):
+                self.rejects_edit(item, edit)
 
     def test_three_exchange_history_provenance_and_blocked_destination(self):
         with serving() as origin, serving() as receiver:
@@ -89,6 +143,40 @@ class NativeEvidenceTests(unittest.TestCase):
                         if path == "/chunked":
                             self.assertEqual([block["kind"] for block in exchange["header_blocks"]],
                                              ["interim", "final", "trailer"])
+
+    def test_header_history_and_cutoff_accounting_consistency(self):
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            complete = self.capture(base + "/start", "--follow")
+            partial = self.capture(base + "/cut", code=3)
+            cutoff = self.capture(base + "/start", "--follow", "--max-body-size", "2", code=3)
+            chunked = self.capture(base + "/chunked")
+            with EvidenceReader.open(self.root) as reader, reader.record(chunked) as record:
+                header_budget = record.exchange()["header_bytes_encountered"] - 1
+            header_cutoff = self.capture(base + "/chunked", "--max-header-size", str(header_budget), code=3)
+        with EvidenceReader.open(self.root) as reader, reader.record(cutoff) as record:
+            self.assertEqual(record.manifest["acquisition"]["error"]["code"], "body_limit")
+            self.assertEqual(record.exchange()["retained_bytes"], 0)
+            self.assertGreater(record.exchange()["decoded_bytes"], 0)
+        with EvidenceReader.open(self.root) as reader, reader.record(header_cutoff) as record:
+            self.assertEqual(record.manifest["acquisition"]["error"]["code"], "header_limit")
+            self.assertEqual(record.exchange()["retained_bytes"], 3)
+            self.assertGreater(record.exchange()["header_bytes_encountered"], header_budget)
+
+        for item, edit in (
+            (complete, lambda d: d["redirects"][0].update(status=302.0)),
+            (complete, lambda d: d["exchanges"][1].update(
+                header_bytes_encountered=0, header_bytes_retained=0)),
+            (complete, lambda d: d["exchanges"][1]["header_blocks"].insert(
+                0, {"status": 403, "headers": [], "kind": "final"})),
+            (complete, lambda d: d["exchanges"][1]["header_blocks"].insert(
+                0, {"status": 99, "headers": [], "kind": "interim"})),
+            (partial, lambda d: d["exchanges"][0].update(decoded_bytes=14)),
+            (cutoff, lambda d: d["request"]["settings"].update(max_body_size=3)),
+            (header_cutoff, lambda d: d["request"]["settings"].update(max_header_size=header_budget + 1)),
+        ):
+            with self.subTest(item=item, edit=edit):
+                self.rejects_edit(item, edit)
 
     def test_connection_refusal_preserves_history_and_batch_continues(self):
         with serving() as origin, socket.socket() as unopened:
