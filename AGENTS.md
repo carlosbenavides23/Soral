@@ -32,7 +32,7 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Implementation standards
 
-- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. HTTP Acquisition and all four tasks are completed and approved. No work module is active. Information and Evidence Storage requires separate planning and explicit authorization. No Rich or TUI.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. HTTP Acquisition and all four tasks are completed and approved. No work module is active. D-018 approves the Information and Evidence Storage design only. After separate explicit owner authorization, read `docs/EVIDENCE-STORAGE.md` and execute its five tasks autonomously under one goal, including the specified acquisition integration. Follow its escalation rules without intermediate task approvals. Stop at `awaiting_review` for independent audit. Final approval belongs exclusively to the owner. No Rich or TUI.
 - Separate transport, network policy, static extraction, evidence, and presentation.
 - Prefer small, clear solutions with explicit errors and typing where it improves understanding.
 - Follow the Unix output rules in D-014 for stream separation, terminal color, prompts, and machine-readable output.

@@ -13,7 +13,7 @@ The existing offline CLI foundation is `approved` at `af26914`. The separately a
 5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
-HTTP Acquisition is completed and `approved`. The remaining five modules are `pending`. Information and Evidence Storage requires separate planning and explicit owner authorization.
+HTTP Acquisition is completed and `approved`. The remaining five modules are `pending`. The owner approved D-018 and the [Information and Evidence Storage plan](EVIDENCE-STORAGE.md). Implementation awaits separate explicit authorization.
 
 ## HTTP Acquisition implementation plan (D-017)
 
@@ -26,7 +26,17 @@ All four tasks are completed and approved. Task 4 approval includes the final ba
 | 3. Validate individual acquisition | Use isolated fixtures and observe whether forbidden endpoints receive connections. Cover IPv6 pinning, changed resolution, connection reuse, inherited proxies and redirect budget boundaries. Check compressed prefixes, repeated headers and status versus completion. Verify metadata availability on supported builds, including TLS details and header fidelity for any claimed protocol. Record unsupported combinations and stop affected work on material gaps. |
 | 4. Batch processing and concurrency | Only after individual validation and review of batch semantics. Require isolated per-target state, bounded resource use, predictable cancellation, parseable JSONL and consistent mixed-result reporting. Check representative mixed outcomes, cancellation and absence of cross-target data leakage. |
 
-Storage, analysis and extended calibration remain in their respective modules.
+## Information and Evidence Storage implementation plan (D-018)
+
+After separate authorization, one autonomous goal covers the [five tasks, validation matrix, completion criteria and escalation rules](EVIDENCE-STORAGE.md). No intermediate approvals are required.
+
+1. Define the evidence contract and integrate ordered acquisition history.
+2. Implement private, bounded filesystem storage and exclusive publication.
+3. Implement offline reading, enumeration, verification and verified consumption.
+4. Integrate the CLI, receipts and budget-aware batch scheduling.
+5. Validate, document and stop at `awaiting_review` for independent audit.
+
+Only the owner may approve completion. Analysis and subsequent modules remain pending.
 
 ## Authorization and review
 

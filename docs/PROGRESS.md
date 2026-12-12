@@ -20,7 +20,7 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 
 ## Next steps
 
-Information and Evidence Storage remains pending. Separate planning and explicit owner authorization are required before it starts.
+D-018 and the [implementation plan](EVIDENCE-STORAGE.md) are approved. Await separate explicit owner authorization for Information and Evidence Storage. No module is active.
 
 ## Mandatory template for new entries
 
@@ -45,6 +45,16 @@ Information and Evidence Storage remains pending. Separate planning and explicit
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### 2026-12-12 — D-018 architecture approved, implementation pending
+
+The owner approved the storage design, plan and acceptance criteria with amendments A–D and authorized a local documentation commit only. Information and Evidence Storage stays `pending`. Baseline HEAD `74c0738` on `main`. Documentation branch `feature/evidence-storage` created at that commit.
+
+Added `docs/EVIDENCE-STORAGE.md` with the contract, five tasks, E01–E35, completion criteria and escalation rules. Recorded D-018 in `docs/DECISIONS.md` and aligned `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `README.md`, `AGENTS.md` and this progress log. After separate authorization, one goal can execute all five tasks without intermediate approvals. Independent review and final owner approval remain required.
+
+Documentation checks passed with `git diff --cached --check`, `git diff --cached --stat` and local Python assertions for plan links, task and validation IDs and superseded options. No application tests or network checks were needed. All implementation and runtime validation remain pending. Saved data will be sensitive. E13 checks why verifying a path before reopening it is insufficient by changing the source before consumption. E32 checks that stopping new work leaves active transfers able to finish.
+
+Next permitted step is separate owner authorization for implementation. No implementation goal was started.
 
 ### HTTP Acquisition module closed
 

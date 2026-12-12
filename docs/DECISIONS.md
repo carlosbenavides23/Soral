@@ -88,7 +88,6 @@ Decisions apply according to their recorded status. Implementation requires sepa
 
 ## Upcoming decisions
 
-- Define the semantics of evidence persistence, output paths and partial files during separately authorized Information and Evidence Storage work.
 - Confirm minimum PycURL/libcurl capabilities and validate platform targets when portability and distribution work is authorized.
 
 ## Template for new decisions
@@ -223,3 +222,16 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - **Approved batch policy:** disable interactive confirmations and use `--follow` for automatic redirects. Isolate each target's destination policy, budgets and state. Emit the configured network activity notice once per invocation.
 - **Approved batch presentation:** start each text result with the sanitized and redacted original URL and separate consecutive results with a divider. Keep single-target and machine-readable formats unchanged.
 - **Approved batch outcomes:** return 0 when all acquisitions complete, 1 when all fail, 2 for invalid input or configuration, 3 for mixed outcomes or any partial acquisition, and 130 on Ctrl+C. Stop pending work, cancel active transfers and preserve available results. The single-target result and exit semantics remain unchanged.
+
+## D-018 — Information and Evidence Storage
+
+- **Date:** 2026-12-12
+- **Status:** owner-approved architecture, five-task plan and acceptance criteria with amendments A–D. Implementation remains `pending` until separate explicit authorization. The [complete plan](EVIDENCE-STORAGE.md) is part of this decision.
+- **Context:** D-017 selects one response and redacts presentation. Offline reuse requires the retained observations across redirects, including failures, without repeating requests. Preserve D-013 through D-017 protections, existing behavior without saving and independent acquisition outcomes.
+- **A. Fidelity and privacy:** explicit `fetch --save DIRECTORY` preserves all available acquired metadata without presentation redaction and exact retained bodies. Retain ordered exchanges and selected-response identity, configured versus observed fields, missing reasons and runtime provenance. One private storage policy avoids irreversible loss of original values. Warn briefly on stderr. Evidence may contain credentials, cookies, tokens, personal information and other sensitive content. Keep ordinary output and diagnostics redacted and terminal-safe.
+- **Storage and integrity:** use independent immutable UUIDv4 records grouped by run ID, versioned UTF-8 JSON manifests, binary artifacts and SHA-256 over each artifact and exact manifest bytes. Exclusive atomic publication, private permissions, safe descriptor-relative operations and explicit unfinished states protect local records. Digests cannot authenticate the producer or prevent coordinated replacement.
+- **B. Limits:** one completion writer enforces 1 GiB per invocation (configurable via `--max-save-bytes`) and 4 MiB per manifest. On budget exhaustion stop scheduling, drain active transfers, publish only fitting results and preserve prior evidence. Report the stop and each unsaved result separately. Never emit acquisitions for unprocessed targets.
+- **C. Commands:** offline `evidence list`, `show` and `verify` support text, JSON and JSONL. List compact blocks with redacted original URL, full ID, outcome, available HTTP status, retained size and acquisition time. Use optional save receipts and the plan's exit matrix. Keep TOML unchanged.
+- **D. Consumption:** offline body display and the internal reader must deliver the exact verified bytes with bounded resources. Consume the same immutable buffer or protected verified snapshot. Never independently reopen the original for consumption.
+- **Alternatives and costs:** explicit saving avoids automatic retention. Independent records avoid a shared run document and allow direct copying. Directory scans trade indexed queries for simplicity. SQLite adds central coordination and a hybrid adds orphan recovery without a current query requirement. Binary files avoid embedded Base64 expansion. Random IDs avoid URL leakage and content-based conflation. One writer trades throughput for bounded ordering and safe accounting. Signatures require a trust model beyond local integrity. Linux-first checks fail closed where filesystem guarantees are unavailable.
+- **Execution:** after separate owner authorization one autonomous goal covers Tasks 1–5, including scoped integration, tests and documentation. Follow the plan's escalation rules. Stop at `awaiting_review` for independent audit. Only the owner can approve completion.

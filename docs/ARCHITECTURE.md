@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. Information and Evidence Storage remains pending.
+**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. D-018 approves the storage design. Implementation remains pending.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -39,7 +39,7 @@ Separate the HTTP client from use cases so business logic **does not depend** on
 ### Dependencies
 
 - **Python 3.11+**: typing, CLI with `argparse`, TOML config with `tomllib`, JSON/CSV, hashing, and tests with `unittest` (or `pytest` only as a development dependency if justified).
-- **PycURL + libcurl**: approved HTTP transport under D-016. The batch implementation remains open.
+- **PycURL + libcurl**: approved HTTP transport under D-016. Batch acquisition uses bounded workers and a single completion consumer.
 - **Initial HTML parsing**: standard library `html.parser`. If a corpus demonstrates limitations that affect results, separately propose another library; do not add it in advance.
 
 Support for HTTP/2, HTTP/3, DoH, and certain TLS features depends on the actual libcurl build. The CLI must expose its versions/capabilities through `soral version` (and record them in evidence), without assuming absent features exist.
@@ -89,7 +89,7 @@ Do not assume `Content-Type` faithfully represents the bytes. Record the declare
 
 ## 4. Analysis and inventory
 
-Analysis works from acquired content and, when available, saved evidence. Experimentation and Calibration evaluates these results using controlled and real-world cases. The evidence format and the analysis scope are decisions for their respective modules.
+Analysis works from acquired content and, when available, saved evidence. Experimentation and Calibration evaluates these results using controlled and real-world cases. D-018 defines the evidence format. Analysis scope remains pending.
 
 ### Proposed categories
 
@@ -139,27 +139,17 @@ One positional URL without `--input` uses the single-target path. Batch text dis
 
 On Ctrl+C, stop scheduling and use cooperative cancellation during resolution and native transfer. Emit results already available and cancellation results for active targets, preserving partial responses. Close the JSON array before returning exit 130. Native callbacks determine cancellation latency when a transfer is idle. Late resolver answers are ignored. When a streaming input error occurs, reject further input, emit work already started, and return exit 2.
 
-## 6. Evidence: proposed initial schema
+## 6. Information and Evidence Storage (D-018)
 
-Information and Evidence Storage requires separate planning and explicit owner authorization. The design below describes prospective functionality.
+The owner approved the [storage contract and implementation plan](EVIDENCE-STORAGE.md). Implementation awaits separate authorization. The design extends the current selected-response contract for saving only. Capture references to ordered exchanges, per-hop availability, request context and producer versions before presentation. Keep the selected exchange and D-017 outcome intact. A blocked destination has no invented response.
 
-Explicit saving within a controlled investigation directory, for example:
+Explicit `--save DIRECTORY` preserves all available acquired metadata unredacted and exact retained decoded bytes, including prefixes. Private evidence may contain credentials, cookies, tokens, personal information and other sensitive content. Emit a brief stderr privacy warning. Apply existing redaction and terminal safety to ordinary presentation and diagnostics.
 
-```text
-soral-output/<run-id>/
-  manifest.json
-  targets/<target-id>/
-    response.bin
-    response.headers.json
-    inventory.json
-    resources/<resource-id>.bin
-```
+One writer publishes independent immutable records under generated IDs, grouped by run ID. Each contains an `http_evidence` version "1" manifest, its SHA-256 digest and any binary bodies with individual sizes and hashes. Require private, exclusive, safe publication. Keep unfinished records distinguishable. Integrity cannot establish authenticity.
 
-`run-id`/`target-id` must not be constructed unsafely from URL strings. Use stable/sanitized names and independent identifiers to prevent traversal, collisions, or overwrites. Write files safely (prefer exclusive/atomic creation), and do not follow unexpected symlinks in output paths.
+Enforce a 4 MiB manifest limit and 1 GiB invocation budget configurable through `--max-save-bytes`. On exhaustion stop scheduling, let active acquisitions finish, save only results that fit and preserve prior records. Report unsaved results and the stop reason separately from acquisition outcomes. Never emit results for unprocessed input.
 
-`manifest.json` must contain `schema_version`, `tool_version`, `libcurl_version`, UTC timestamp, effective parameters without secrets, completeness status, target identifiers, and errors. Record binary artifacts with size, SHA-256, and relationship to the original response. Truncated bodies may have a hash to check partial bytes, but `complete=false`; do not confuse their hash with the complete resource.
-
-Define contract fixtures for the applicable modules before stabilizing their schemas. Incompatible changes to a stable schema require a new `schema_version`.
+Offline listing uses compact redacted blocks. Showing and verifying evidence require no transport. Both body presentation and internal consumers must use the exact verified bytes through a bounded immutable buffer or protected snapshot. Never verify and independently reopen an artifact. See the plan for layout, formats, safety, errors and acceptance tests.
 
 ## 7. Tests and design criteria
 
