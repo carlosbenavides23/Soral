@@ -2,26 +2,25 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** HTTP Acquisition, Task 4 awaiting review.
+**Active work module:** none.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
 
 | Work module | Status |
 | --- | --- |
-| HTTP Acquisition | `in_progress` |
+| HTTP Acquisition | `approved` |
 | Information and Evidence Storage | `pending` |
 | Analysis | `pending` |
 | Experimentation and Calibration | `pending` |
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 through 3 at `e3ca380`, `d201f1f`, and `64fb159`, approved the output refinements at `ce6d3ee`, and authorized Task 4.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, Tasks 1 through 3 at `e3ca380`, `d201f1f`, and `64fb159`, the output refinements at `ce6d3ee`, and Task 4 including the final batch presentation at `0138e4f`. HTTP Acquisition is completed and approved.
 
 ## Next steps
 
-1. Review Task 4.
-2. Obtain explicit approval before closing HTTP Acquisition or starting any later module.
+Information and Evidence Storage remains pending. Separate planning and explicit owner authorization are required before it starts.
 
 ## Mandatory template for new entries
 
@@ -46,6 +45,16 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition module closed
+
+The owner approved Task 4 and its final batch presentation at baseline `0138e4f`. The owner reported satisfactory manual validation of batch acquisition, stdin, JSONL interoperability, mixed outcomes, destination blocking, and batch presentation. Task 4 moved from `awaiting_review` to `approved`. HTTP Acquisition moved from `in_progress` to completed and `approved`.
+
+`soral fetch` supports individual and bounded concurrent acquisition from positional URLs, files and stdin. It checks each destination and redirect, preserves partial responses within configured limits, and provides text, JSON and streaming JSONL. Batch results preserve duplicates and completion order. Ctrl+C uses cooperative cancellation and retains results already available. Text output groups acquisition details and places the redacted original URL above each batch result.
+
+The controlled validation covered HTTP/1.1 on Fedora. Windows acquisition fails closed, HTTP/2 and HTTP/3 are disabled, and minimum compatible builds and macOS support have not been established. TLS protocol and cipher observations are unavailable in the current adapter, and certificate fingerprints depend on the TLS backend. Redaction can miss arbitrary secrets in ordinary paths or allowed header values. Encoded byte counts may be unavailable for interrupted responses, and header accounting follows libcurl's parsed lines. A native resolver call can finish after the caller stops waiting. Cancellation of an idle transfer depends on libcurl's progress callback.
+
+Evidence persistence remains with Information and Evidence Storage. Content analysis remains with Analysis, extended stability and resource measurements with Experimentation and Calibration, and platform and installation validation with Distribution. No later module has started. This closure updates `AGENTS.md`, README, architecture, decisions, roadmap and progress. Reviewed the documentation diff without repeating automated tests.
 
 ### Final batch text presentation
 

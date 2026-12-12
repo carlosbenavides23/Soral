@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Tasks 1 through 3 are approved. HTTP Acquisition remains in progress.
+**Status:** HTTP Acquisition and all four implementation tasks are completed and approved under D-013, D-014, D-016 and D-017. Information and Evidence Storage remains pending.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -135,11 +135,13 @@ Keep the active request notice specified in D-005 separate from the security war
 
 ### Task 4 batch scheduling
 
-One positional URL without `--input` uses the single-target path. Otherwise, process positional URLs first, then sources in option order. Read one nonblank URL per line and retain duplicates. The configurable thread pool starts at most five acquisitions by default, with one input target allowed to wait ahead. A single writer consumes results in completion order and flushes each JSONL record. Workers use the existing acquisition path with separate handles, budgets and results. Outstanding native resolver calls also have a separate limit equal to the configured concurrency, and an expired resolver call holds its slot until it returns.
+One positional URL without `--input` uses the single-target path. Batch text displays the redacted original URL before each result and separates consecutive results with a divider. Otherwise, process positional URLs first, then sources in option order. Read one nonblank URL per line and retain duplicates. The configurable thread pool starts at most five acquisitions by default, with one input target allowed to wait ahead. A single writer consumes results in completion order and flushes each JSONL record. Workers use the existing acquisition path with separate handles, budgets and results. Outstanding native resolver calls also have a separate limit equal to the configured concurrency, and an expired resolver call holds its slot until it returns.
 
 On Ctrl+C, stop scheduling and use cooperative cancellation during resolution and native transfer. Emit results already available and cancellation results for active targets, preserving partial responses. Close the JSON array before returning exit 130. Native callbacks determine cancellation latency when a transfer is idle. Late resolver answers are ignored. When a streaming input error occurs, reject further input, emit work already started, and return exit 2.
 
-## 6. Evidence: initial schema
+## 6. Evidence: proposed initial schema
+
+Information and Evidence Storage requires separate planning and explicit owner authorization. The design below describes prospective functionality.
 
 Explicit saving within a controlled investigation directory, for example:
 

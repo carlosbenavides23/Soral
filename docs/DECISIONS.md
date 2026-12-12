@@ -88,10 +88,8 @@ Decisions apply according to their recorded status. Implementation requires sepa
 
 ## Upcoming decisions
 
-- Define the acquisition schema using D-014.
-- Define exact semantics of `--save`, `--output`, and partial files.
-- Define the exact address classification and enforcement mechanism for the approved private and local destination policy.
-- Confirm minimum PycURL/libcurl capabilities and validate the platform targets in D-014.
+- Define the semantics of evidence persistence, output paths and partial files during separately authorized Information and Evidence Storage work.
+- Confirm minimum PycURL/libcurl capabilities and validate platform targets when portability and distribution work is authorized.
 
 ## Template for new decisions
 
@@ -193,11 +191,11 @@ Use controlled local HTTP and HTTPS servers as the primary basis for testing. Co
 
 Before committing to PycURL, perform a small, controlled feasibility validation limited to the approved requirements. Check effective destination control and protection against DNS resolution bypasses, transfer limit enforcement, recovery of partial response information, availability of TLS information and connection timings, and individual redirect control. Report material limitations and evaluate alternatives before proceeding with implementation.
 
-### Open implementation questions
+### Implementation and remaining validation
 
-- Effective destination validation, address classification, and native network isolation for controlled tests.
-- Implementation and verification of the approved D-017 accounting, output, and outcome rules. Detailed batch behavior remains open.
-- Minimum supported PycURL/libcurl capabilities. D-016 resolves the transport choice.
+- The [architecture](ARCHITECTURE.md#task-2-transport-decisions) records destination enforcement and accounting. The Task 3 [validation record](PROGRESS.md#http-acquisition-task-3-delivered-for-review) records the controlled Linux checks.
+- D-017 records the implemented batch behavior and output contract.
+- Minimum supported builds and broader platform validation remain open.
 
 ## D-015 — Offline foundation review corrections
 
@@ -219,8 +217,9 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 - **Approved:** cumulative transfer time, decoded body and header budgets across redirect chains, excluding time awaiting interactive confirmation. Measure transferred, decoded and retained bytes independently and use null for unreliable measurements.
 - **Approved:** redact sensitive metadata in every output mode and diagnostics. Preserve the original retained body bytes and disclose them explicitly with `--body`, using safe terminal representation and Base64 for JSON and JSONL. Use HTTP acquisition schema version 1, allow additive optional fields, and give explicit reasons for unavailable metadata. The owner approved exposing ordinary paths and standard header values under the [refined redaction policy](ARCHITECTURE.md#output-and-privacy).
 - **Approved:** apply D-017 outcome and exit-code precedence. Detect redirect interactivity with stdin and stderr terminal availability, detect colors independently, and maintain D-014 Unix interoperability.
-- **Authorization:** start HTTP Acquisition with Task 1 only and use `soral fetch` for the single-URL command. The owner approved Task 1 at `e3ca380`, then approved Task 2 at `d201f1f` and authorized Task 3. The owner approved Task 3 at `64fb159` and authorized targeted output refinements. The owner approved those refinements at `ce6d3ee` and authorized Task 4.
+- **Authorization:** start HTTP Acquisition with Task 1 only and use `soral fetch` for the single-URL command. The owner approved Task 1 at `e3ca380`, then approved Task 2 at `d201f1f` and authorized Task 3. The owner approved Task 3 at `64fb159` and authorized targeted output refinements. The owner approved those refinements at `ce6d3ee` and authorized Task 4. The owner subsequently approved Task 4, including the final batch presentation at `0138e4f`, and approved closure of HTTP Acquisition.
 - **Implementation:** Task 2 documents its initial address classification, socket and peer checks, and conservative header handling in the [architecture](ARCHITECTURE.md#task-2-transport-decisions). The [Task 3 validation record](PROGRESS.md#http-acquisition-task-3-delivered-for-review) describes the controlled production checks and their coverage. **Still open:** broader supported-build and platform verification. D-013 and D-014 remain authoritative.
 - **Approved batch inputs and scheduling:** accept multiple positional URLs and line-based files through `--input FILE`, including stdin through `--input -`. Preserve duplicate targets. Default to five simultaneous acquisitions and allow `--concurrency N`. Emit results in completion order.
 - **Approved batch policy:** disable interactive confirmations and use `--follow` for automatic redirects. Isolate each target's destination policy, budgets and state. Emit the configured network activity notice once per invocation.
+- **Approved batch presentation:** start each text result with the sanitized and redacted original URL and separate consecutive results with a divider. Keep single-target and machine-readable formats unchanged.
 - **Approved batch outcomes:** return 0 when all acquisitions complete, 1 when all fail, 2 for invalid input or configuration, 3 for mixed outcomes or any partial acquisition, and 130 on Ctrl+C. Stop pending work, cancel active transfers and preserve available results. The single-target result and exit semantics remain unchanged.
