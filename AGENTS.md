@@ -32,7 +32,7 @@ These operating instructions apply when the user authorizes the work and the age
 
 ## Implementation standards
 
-- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Treat D-017 as a proposal. No Rich or TUI.
+- Python 3.11+; `argparse` CLI (stdlib); `PycURL`/libcurl as the approved HTTP transport under D-016. Follow D-017 for the approved contract and implementation plan. Only Task 1 is authorized. No Rich or TUI.
 - Separate transport, network policy, static extraction, evidence, and presentation.
 - Prefer small, clear solutions with explicit errors and typing where it improves understanding.
 - Follow the Unix output rules in D-014 for stream separation, terminal color, prompts, and machine-readable output.

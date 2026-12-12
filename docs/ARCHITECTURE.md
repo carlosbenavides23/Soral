@@ -1,6 +1,6 @@
 # Soral — Architecture
 
-**Status:** proposed design for review, with approved connection and acquisition requirements recorded in D-013 and D-014. Implementation requires separate authorization.
+**Status:** the HTTP acquisition design is approved under D-013, D-014 and D-017. Only Task 1 is authorized.
 **Last updated:** 2026-12-12
 **Scope:** HTTP acquisition, evidence storage, and analysis of web content and resources.
 
@@ -26,7 +26,7 @@ Acquisition produces responses and metadata that storage can preserve. Analysis 
 CLI / Argument parsing (stdlib argparse)
   ├── Configuration loader (TOML + CLI + defaults)
   ├── Output adapters (text | json | jsonl)
-  └── Application use cases (command layout pending)
+  └── Application use cases (single URL via fetch)
          ├── URL & network policy
          ├── HTTP transport adapter (PycURL/libcurl, D-016)
          ├── Response classification
@@ -34,7 +34,7 @@ CLI / Argument parsing (stdlib argparse)
          └── Static inventory and analysis (stdlib HTMLParser initially)
 ```
 
-Separate the HTTP client from use cases so business logic **does not depend** on PycURL constants/callbacks. A transport result carries acquisition information, completion status, and associated errors independently of presentation. D-014 defines what to collect. The [initial contract](#proposed-contract-and-responsibilities) awaits approval.
+Separate the HTTP client from use cases so business logic **does not depend** on PycURL constants/callbacks. A transport result carries acquisition information, completion status, and associated errors independently of presentation. D-014 defines what to collect. D-017 approves the [initial contract](#contract-and-responsibilities).
 
 ### Dependencies
 
@@ -50,11 +50,11 @@ Support for HTTP/2, HTTP/3, DoH, and certain TLS features depends on the actual 
 
 Network policy applies to the effective destination and every redirect. Transport enforces limits during transfer, including when `Content-Length` is absent or inaccurate, and preserves received information with its completion status. The [feasibility findings](PYCURL-FEASIBILITY.md) apply to the tested build and fixtures. D-016 approves the transport choice.
 
-### Proposed contract and responsibilities
+### Contract and responsibilities
 
-D-017 is pending owner review. The following names describe data and responsibilities. They impose no package layout.
+The owner approved D-017. The following names describe data and responsibilities. They impose no package layout.
 
-| Boundary | Responsibility and proposed data |
+| Boundary | Responsibility and data |
 | --- | --- |
 | CLI and configuration | Reuse `cli.py`, `config.py` and the existing version. Resolve D-013/D-014 settings for one invocation. Keep offline commands usable independently of the native transport. |
 | Request | `original_url`, `method`, ordered `headers`, `user_agent`, and `settings` covering connection and transfer seconds, body and header byte limits, redirect mode and maximum, private access and certificate verification. Keep display preferences separate. |
@@ -67,19 +67,19 @@ D-017 is pending owner review. The following names describe data and responsibil
 
 TLS fields cover verification state, protocol, cipher and certificate summaries when available. Record connection, TLS completion, first byte and total time as cumulative milliseconds from the start of each exchange. Use UTC timestamps with an explicit offset. Represent missing observations as `null` with a reason keyed by field path (`unsupported`, `unavailable`, `not_applicable` or `redacted`). Zero and empty values denote observations.
 
-### Proposed accounting and outcomes
+### Accounting and outcomes
 
 - Report `transferred_bytes` for known encoded payload bytes excluding headers and framing, `decoded_bytes` for bytes delivered after content decoding, and `retained_bytes` for the actual bytes kept. Count delivered bytes independently and derive retained length from the retained data. Use null for an unreliable transferred count. The observed 31-byte prefix with a zero download counter illustrates the distinction.
-- Propose one transfer deadline and cumulative decoded body and header budgets across the chain, with connection time bounded by the remaining deadline and the connection limit. Exclude human prompt time from the transfer budget. Include status lines, delimiters, interim blocks and trailers in header accounting. Separate retained whole header lines from the amount encountered. Keep the reason for any cutoff. D-014 defaults remain provisional.
-- A fully received response is `complete` (0), including 404, 500, HEAD without a body and an intentionally unfollowed redirect. An interrupted response with usable response headers or body is `partial` (3). Operational failure before any usable response or a security rejection is `failed` (1). For a prohibited next hop, preserve earlier observations and give rejection precedence. Propose code 1 for an exhausted redirect limit with a requested continuation. Invalid arguments or configuration use 2 before acquisition.
+- Use one transfer deadline and cumulative decoded body and header budgets across the chain, with connection time bounded by the remaining deadline and the connection limit. Exclude human prompt time from the transfer budget. Include status lines, delimiters, interim blocks and trailers in header accounting. Separate retained whole header lines from the amount encountered. Keep the reason for any cutoff. D-014 defaults remain provisional.
+- A fully received response is `complete` (0), including 404, 500, HEAD without a body and an intentionally unfollowed redirect. An interrupted response with usable response headers or body is `partial` (3). Operational failure before any usable response or a security rejection is `failed` (1). For a prohibited next hop, preserve earlier observations and give rejection precedence. Use code 1 for an exhausted redirect limit with a requested continuation. Invalid arguments or configuration use 2 before acquisition.
 
-### Proposed output and privacy
+### Output and privacy
 
 Use a distinct `kind` of `http_acquisition` with string `schema_version` of `1`. Leave the offline schema intact. JSON contains one result document for a single URL. JSONL emits the same object on one line. Allow additive optional fields and version incompatible changes. Validate with fixtures before freezing the contract.
 
 Omit body data by default. With `--body`, JSON and JSONL carry the retained bytes as Base64 with an encoding label, retained length and completeness flag. An empty complete body has length zero. For terminal text, escape controls and represent binary data safely. Base64 preserves bytes and provides no confidentiality.
 
-Propose a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Raw bodies may themselves contain secrets. The owner must decide whether explicit body display may disclose those bytes or requires withholding them. Never assume body redaction preserves byte fidelity.
+Use a safe metadata allowlist for all output including verbose diagnostics. Mask credentials, cookie values, custom secret headers and sensitive URL components before formatting. Explicit `--body` discloses the retained body bytes, which may contain secrets.
 
 Treat a session as interactive for D-013 when stdin and stderr are terminals. Prompt on stderr. Determine color separately for each stream, respect `NO_COLOR` and keep machine output undecorated. A missing terminal implies non-interactive behavior. See D-014 for the approved output rules.
 
@@ -121,7 +121,7 @@ Avoid including credentials, tokens, complete cookies, or personal data without 
 
 ## 5. Output and CLI
 
-The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). The active command layout and output schema remain open. Only the existing offline commands are implemented.
+The CLI separates presentation from the information collected internally. The approved summary, `--verbose`, `--body`, JSON and JSONL output, Unix stream rules, and exit codes are defined in [D-014](DECISIONS.md#d-014--http-acquisition-requirements). D-017 selects `soral fetch` for single-URL acquisition and approves the acquisition output schema.
 
 Keep the active request notice specified in D-005 separate from the security warning required by D-013. The planned notice is `Soral makes real HTTP requests; servers may log your activity.` and can be disabled with `soral config set warning false`. Offline commands do not display a network notice or create connections.
 

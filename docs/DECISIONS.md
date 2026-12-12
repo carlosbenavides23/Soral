@@ -163,7 +163,7 @@ Collect the following when applicable and available:
 - TLS and certificate information, connection and transfer timings, received data size, and acquisition timestamp.
 - Transfer completion status and associated errors.
 
-Distinguish information collected internally from information shown to the user. The exact data contract remains open.
+Distinguish information collected internally from information shown to the user. D-017 records the approved initial contract.
 
 ### Output and Unix interoperability
 
@@ -196,9 +196,7 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 ### Open implementation questions
 
 - Effective destination validation, address classification, and native network isolation for controlled tests.
-- Timeout and size accounting across redirects, including which header blocks count toward the accumulated limit. Transfer byte representation and accounting.
-- Exact acquisition data contract and schema, handling of sensitive information, and the representation of binary or partial bodies when `--body` is combined with structured output.
-- Criteria for interactive execution, exit code precedence when a failed transfer returns partial data, and detailed batch behavior.
+- Implementation and verification of the approved D-017 accounting, output, and outcome rules. Detailed batch behavior remains open.
 - Minimum supported PycURL/libcurl capabilities. D-016 resolves the transport choice.
 
 ## D-015 — Offline foundation review corrections
@@ -217,6 +215,9 @@ Before committing to PycURL, perform a small, controlled feasibility validation 
 
 ## D-017 — Individual acquisition contract and implementation plan
 
-- **Status:** proposed on 2026-12-12. Awaiting owner review of the [contract](ARCHITECTURE.md#proposed-contract-and-responsibilities) and [implementation plan](ROADMAP.md#http-acquisition-implementation-plan-proposed-d-017).
-- **Decisions requested:** schema and missing-value conventions, measured byte units and chain budgets, treatment of prompt time, outcome precedence, safe metadata and body disclosure, and the terminal criteria for prompts.
-- **Still open:** address classification, guarantees for IPv6 and connection reuse, minimum supported builds, exact command layout, and batch ordering, limits, cancellation and exit semantics. D-013 and D-014 remain authoritative.
+- **History:** proposed on 2026-12-12. The project owner subsequently approved the [contract](ARCHITECTURE.md#contract-and-responsibilities), architecture and [implementation plan](ROADMAP.md#http-acquisition-implementation-plan-d-017).
+- **Approved:** cumulative transfer time, decoded body and header budgets across redirect chains, excluding time awaiting interactive confirmation. Measure transferred, decoded and retained bytes independently and use null for unreliable measurements.
+- **Approved:** redact sensitive metadata in every output mode and diagnostics. Preserve the original retained body bytes and disclose them explicitly with `--body`, using safe terminal representation and Base64 for JSON and JSONL. Use HTTP acquisition schema version 1, allow additive optional fields, and give explicit reasons for unavailable metadata.
+- **Approved:** apply D-017 outcome and exit-code precedence. Detect redirect interactivity with stdin and stderr terminal availability, detect colors independently, and maintain D-014 Unix interoperability.
+- **Authorization:** start HTTP Acquisition with Task 1 only and use `soral fetch` for the single-URL command. Subsequent tasks require separate authorization.
+- **Still open:** destination address classification, guarantees for IPv6 and connection reuse, minimum supported builds, and batch ordering, limits, cancellation and exit semantics. D-013 and D-014 remain authoritative.

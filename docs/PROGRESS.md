@@ -2,27 +2,26 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** none authorized.
+**Active work module:** HTTP Acquisition, Task 1 only.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
 
 | Work module | Status |
 | --- | --- |
-| HTTP Acquisition | `pending` |
+| HTTP Acquisition | `in_progress` |
 | Information and Evidence Storage | `pending` |
 | Analysis | `pending` |
 | Experimentation and Calibration | `pending` |
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. D-017 remains proposed.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017 and authorized Task 1.
 
 ## Next steps
 
-1. Review the proposed contracts and acceptance criteria in D-017.
-2. Resolve open policy decisions relevant to individual acquisition.
-3. Obtain explicit user authorization before implementation.
+1. Implement and validate Task 1 with synthetic results.
+2. Submit Task 1 for review. Further tasks require separate authorization.
 
 ## Mandatory template for new entries
 
@@ -47,6 +46,10 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition Task 1 authorized
+
+The owner approved D-017 and authorized only the individual URL contracts, CLI and presentation task. The module moved from `pending` to `in_progress`. Baseline HEAD was `fb9bc72`. This approval updates the agent instructions, architecture, decisions, roadmap and progress. The offline foundation remains `approved`. The approval change is documentary and requires no application tests.
 
 ### 2026-12-12 — HTTP transport approved and contract proposed
 

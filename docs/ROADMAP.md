@@ -13,15 +13,15 @@ The existing offline CLI foundation is `approved` at `af26914`. The separately a
 5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
-All six modules are `pending`. Approval of the roadmap and acquisition design does not authorize implementation of HTTP Acquisition.
+The owner authorized HTTP Acquisition Task 1. The module is `in_progress` and the remaining five modules are `pending`.
 
-## HTTP Acquisition implementation plan (proposed, D-017)
+## HTTP Acquisition implementation plan (D-017)
 
-Each row depends on the preceding work. Implementation requires owner authorization. The [contract proposal](ARCHITECTURE.md#proposed-contract-and-responsibilities) and [feasibility record](PYCURL-FEASIBILITY.md) define the scope for review.
+Each row depends on the preceding work. The owner authorized Task 1 only. The [approved contract](ARCHITECTURE.md#contract-and-responsibilities) and [feasibility record](PYCURL-FEASIBILITY.md) define the scope for review.
 
 | Order and objective | Acceptance and focused checks |
 | --- | --- |
-| 1. Individual URL contract and CLI | After owner review of D-017, integrate the request and result types with CLI parsing and output. Verify request settings, outcome mapping and presentation with synthetic complete, partial and failed results. Check repeated fields, missing data, binary round trips, redaction, terminal controls, pipes and exit codes. Existing offline commands retain their behavior. |
+| 1. Individual URL contract and CLI | Integrate the request and result types with CLI parsing and output. Verify request settings, outcome mapping and presentation with synthetic complete, partial and failed results. Check repeated fields, missing data, binary round trips, redaction, terminal controls, pipes and exit codes. Existing offline commands retain their behavior. |
 | 2. Individual acquisition and safety | Connect the single-URL use case to the policy and transport adapter. Keep redirect decisions in the use case and transfer interruption in the adapter. Require D-013 policy compliance before any connection and for every redirect. Reject paths without enforceable destination control. Require bounded incomplete results, meaningful reasons and distinct timeout phases. Check allowed and denied decisions, exhausted budgets, TLS failures and interrupted data against the contract. |
 | 3. Validate individual acquisition | Use isolated fixtures and observe whether forbidden endpoints receive connections. Cover IPv6 pinning, changed resolution, connection reuse, inherited proxies and redirect budget boundaries. Check compressed prefixes, repeated headers and status versus completion. Verify metadata availability on supported builds, including TLS details and header fidelity for any claimed protocol. Record unsupported combinations and stop affected work on material gaps. |
 | 4. Batch processing and concurrency | Only after individual validation and review of batch semantics. Require isolated per-target state, bounded resource use, predictable cancellation, parseable JSONL and consistent mixed-result reporting. Check representative mixed outcomes, cancellation and absence of cross-target data leakage. |
