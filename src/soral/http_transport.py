@@ -168,7 +168,9 @@ def _failure(c, native_error: int, *, sent: bool, secure: bool, connected: bool)
         return "dns_error", "destination"
     if native_error in {c.E_PARTIAL_FILE, c.E_RECV_ERROR} and sent:
         return "premature_close", "body"
-    if native_error in {c.E_BAD_CONTENT_ENCODING, c.E_WEIRD_SERVER_REPLY, c.E_GOT_NOTHING}:
+    # PycURL can expose libcurl's old name for this error code.
+    weird_reply = getattr(c, "E_WEIRD_SERVER_REPLY", getattr(c, "E_FTP_WEIRD_SERVER_REPLY", None))
+    if native_error in {c.E_BAD_CONTENT_ENCODING, weird_reply, c.E_GOT_NOTHING}:
         return "invalid_response", "transfer"
     return "connection_error", ("transfer" if sent else "connect")
 

@@ -90,6 +90,42 @@ class NativeEvidenceTests(unittest.TestCase):
                             self.assertEqual([block["kind"] for block in exchange["header_blocks"]],
                                              ["interim", "final", "trailer"])
 
+    def test_connection_refusal_preserves_history_and_batch_continues(self):
+        with serving() as origin, socket.socket() as unopened:
+            unopened.bind(("127.0.0.1", 0))
+            refused = f"http://127.0.0.1:{unopened.getsockname()[1]}/refused"
+            base = f"http://127.0.0.1:{origin.server_port}"
+            origin.foreign = refused
+            direct = self.capture(refused, code=1)
+            redirected = self.capture(base + "/foreign", "--follow", code=3)
+            with EvidenceReader.open(self.root) as reader:
+                with reader.record(direct) as record:
+                    self.assertEqual(record.manifest["acquisition"]["error"]["code"], "connection_error")
+                    self.assertEqual(record.manifest["acquisition"]["outcome"], "failed")
+                with reader.record(redirected) as record, record.verified_body() as body:
+                    self.assertEqual(record.exchange()["status"], 302)
+                    self.assertEqual(body.read(), b"go")
+                    self.assertEqual(record.manifest["redirects"][0]["next_exchange_index"], 1)
+                    self.assertEqual(record.manifest["acquisition"]["error"]["hop_index"], 1)
+
+            first, last = base + "/fast", base + "/last"
+            for save in (True, False):
+                options = ["--allow-private", "--concurrency", "1", "--format", "json"]
+                if save:
+                    options += ["--save", self.root]
+                args = [sys.executable, "-m", "soral", "fetch", first, refused, last, *options]
+                proc = subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=8)
+                self.assertEqual(proc.returncode, 3, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                rows = json.loads(proc.stdout)
+                self.assertEqual([r["outcome"] for r in rows], ["complete", "failed", "complete"])
+                self.assertEqual(rows[1]["error"]["code"], "connection_error")
+                if save:
+                    self.assertTrue(all(row["evidence"]["status"] == "saved" for row in rows))
+                else:
+                    self.assertTrue(all("evidence" not in row for row in rows))
+            self.assertEqual(sum(entry[0] == "/last" for entry in origin.seen), 2)
+
     def test_storage_warning_is_independent_of_request_notice(self):
         conf = Path(self.env["SORAL_CONFIG_HOME"]) / "soral"
         conf.mkdir()
