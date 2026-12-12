@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-12
 **Offline foundation:** `approved` at `af26914` by the project owner.
-**Active work module:** HTTP Acquisition, Task 2 awaiting review.
+**Active work module:** HTTP Acquisition, Task 3 awaiting review.
 **Documentation baseline before foundation corrections:** `bed0604` on `main`.
 
 ## Current status
@@ -16,12 +16,12 @@
 | User Experience | `pending` |
 | Distribution | `pending` |
 
-The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Task 1 at `e3ca380`, and authorized Task 2.
+The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the module roadmap in D-012. D-014 records the remaining implementation questions. The owner approved PycURL/libcurl in D-016. The owner approved D-017, approved Tasks 1 and 2 at `e3ca380` and `d201f1f`, and authorized Task 3.
 
 ## Next steps
 
-1. Review Task 2.
-2. Obtain separate authorization before beginning Task 3.
+1. Review Task 3.
+2. Obtain separate authorization before beginning Task 4.
 
 ## Mandatory template for new entries
 
@@ -46,6 +46,28 @@ The initial HTTP Acquisition design is agreed in D-013 and D-014, alongside the 
 This document is **not sufficient proof** that a feature exists. The continuing session must check each claim against code, tests, Git history, and available artifacts. Do not mark `approved` without explicit user instruction.
 
 ## Session log
+
+### HTTP Acquisition Task 3 delivered for review
+
+The owner approved Task 2 at `d201f1f` and authorized controlled validation. HTTP Acquisition remains `in_progress`. Task 3 is `awaiting_review`. The controlled tests exercise production acquisition. They use only a fresh Linux network namespace with a single loopback interface. The test for changed resolution assigns an address to that interface so the initial hop can pass the default public-address policy.
+
+| Area | Observed result |
+| --- | --- |
+| Destination and reuse | A same-origin redirect with an unchanged IPv6 answer opened two TCP connections even though the first response offered keep-alive. Changing the answer to `::1` on the second hop produced exit 1, retained the earlier 302, and opened zero connections to the private endpoint. Forcing a wrong address into the native pin also yielded zero connections to either endpoint. |
+| Proxies and redirects | HTTP and HTTPS used their intended peer and opened zero connections to the proxy decoys. Redirect tests covered follow, decline, a noninteractive pipe, the redirect limit, per-hop authorization, and stripping custom headers on an origin change. |
+| Budgets and outcomes | Exact body and header boundaries succeeded. One byte below the header boundary retained the body and returned a partial result with exit 3. A timeout across two delayed hops retained the first 302 and identified the second hop. Complete 404s used exit 0 and interrupted 404s used exit 3. |
+| Bytes and metadata | Compared complete gzip's encoded and decoded lengths with fixture bytes. Interrupted or limited bodies retained the exact prefix and reported the encoded count as unknown. A chunked fixture preserved interim, final and trailer blocks. A trusted HTTPS fixture verified the certificate fingerprint, timing order and sent-header parity with the server. |
+| Output | Real CLI subprocesses kept secrets and terminal controls out of text, JSON and JSONL. The piped runs produced one machine record where requested, showed warnings on stderr and did not prompt. |
+
+Two confirmed issues were corrected in `src/soral/destination.py` and `src/soral/http_transport.py`. Scoped IPv6 resolver entries now reject the whole answer set, including under `--allow-private`. The header budget now charges the ending CRLF of a completed nonempty trailer block when libcurl does not provide it to the callback. The regression tests are in `tests/test_transport.py`. Header counts remain application-level measurements because libcurl can normalize folded header lines.
+
+Reused the isolated Fedora environment from feasibility. The command passed all 32 tests with CPython 3.15.2, PycURL 7.49.1, libcurl 8.24.0 and OpenSSL 3.5.10:
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; export SORAL_LOOPBACK_TESTS=1 PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1; /tmp/soral-check.LdhhoeoS/env/bin/python -W always::ResourceWarning -m unittest discover -s tests -v'
+```
+
+The supported acquisition path exercised here uses HTTP/1.1 on Linux. HTTP/2 and HTTP/3 are disabled. Windows acquisition fails closed. TLS protocol and cipher remain unsupported in the adapter, and certificate fingerprint availability depends on the backend. Other builds and platforms were not validated. The next permitted action is Task 3 review.
 
 ### HTTP Acquisition Task 2 delivered for review
 

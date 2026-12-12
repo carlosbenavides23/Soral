@@ -86,12 +86,12 @@ def canonical_ip(value: str) -> Address:
 
 
 def _allowed(address: Address, allow_private: bool) -> bool:
+    if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+        return False
     canonical = canonical_ip(str(address))
     if canonical.is_unspecified or canonical.is_multicast:
         return False
-    if isinstance(canonical, ipaddress.IPv6Address) and (
-        canonical.scope_id is not None or any(canonical in block for block in TRANSITION)
-    ):
+    if isinstance(canonical, ipaddress.IPv6Address) and any(canonical in block for block in TRANSITION):
         return False
     if canonical == ipaddress.IPv4Address("255.255.255.255"):
         return False
@@ -107,16 +107,18 @@ def _allowed(address: Address, allow_private: bool) -> bool:
 def _resolve(host: str, port: int, deadline: float) -> list[Address]:
     # getaddrinfo has no portable deadline. Only the resolver runs in this daemon,
     # and any late answer is ignored. It cannot initiate an acquisition.
-    answer = Queue(maxsize=1)
+    answer: Queue[list[Address] | DestinationError] = Queue(maxsize=1)
 
     def lookup():
         try:
             records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+            if any(family == socket.AF_INET6 and sockaddr[3] for family, _, _, _, sockaddr in records):
+                answer.put(DestinationError("blocked_by_policy"))
+                return
             addresses = [
                 ipaddress.ip_address(sockaddr[0])
                 for family, _, _, _, sockaddr in records
                 if family in {socket.AF_INET, socket.AF_INET6}
-                and (family != socket.AF_INET6 or sockaddr[3] == 0)
             ]
         except (OSError, ValueError):
             addresses = []
@@ -127,9 +129,12 @@ def _resolve(host: str, port: int, deadline: float) -> list[Address]:
         raise DestinationError("timeout")
     Thread(target=lookup, daemon=True).start()
     try:
-        return answer.get(timeout=max(0, deadline - monotonic()))
+        resolved = answer.get(timeout=max(0, deadline - monotonic()))
     except Empty:
         raise DestinationError("timeout") from None
+    if isinstance(resolved, DestinationError):
+        raise resolved
+    return resolved
 
 
 def authorize(destination: Destination, *, allow_private: bool, deadline: float) -> Address:
@@ -142,7 +147,6 @@ def authorize(destination: Destination, *, allow_private: bool, deadline: float)
     if not addresses:
         raise DestinationError("dns_error")
     if any(not _allowed(address, allow_private) for address in addresses):
-        canonical = [canonical_ip(str(address)) for address in addresses]
-        private_only = all(_allowed(address, True) for address in canonical)
+        private_only = all(_allowed(address, True) for address in addresses)
         raise DestinationError("private_destination" if private_only else "blocked_by_policy")
     return addresses[0]

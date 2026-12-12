@@ -13,11 +13,11 @@ The existing offline CLI foundation is `approved` at `af26914`. The separately a
 5. **User Experience** — Refine commands, options, output, diagnostics, and overall usability. Basic usability remains part of earlier module work.
 6. **Distribution** — Address packaging, installation, platform compatibility, public documentation, and release preparation.
 
-The owner approved HTTP Acquisition Task 1 at `e3ca380` and authorized Task 2. The module is `in_progress` and the remaining five modules are `pending`.
+The owner approved HTTP Acquisition Tasks 1 and 2 and authorized Task 3. The module is `in_progress` and the remaining five modules are `pending`.
 
 ## HTTP Acquisition implementation plan (D-017)
 
-Each row depends on the preceding work. Task 1 is approved. Task 2 is implemented and awaits review. Tasks 3 and 4 remain pending authorization. The [approved contract](ARCHITECTURE.md#contract-and-responsibilities) and [feasibility record](PYCURL-FEASIBILITY.md) define the scope for review.
+Each row depends on the preceding work. Tasks 1 and 2 are approved. Task 3 has completed controlled validation and awaits review. Task 4 remains pending authorization. The [approved contract](ARCHITECTURE.md#contract-and-responsibilities) and [feasibility record](PYCURL-FEASIBILITY.md) define the scope for review.
 
 | Order and objective | Acceptance and focused checks |
 | --- | --- |

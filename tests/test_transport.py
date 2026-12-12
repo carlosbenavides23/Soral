@@ -1,7 +1,9 @@
-"""Focused Task 2 fixtures. Native connections require a loopback-only namespace."""
+"""Controlled production transport fixtures. Native connections require a loopback-only namespace."""
+from base64 import b64decode
 from contextlib import contextmanager
 from dataclasses import replace
 import gzip
+from hashlib import sha256
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
@@ -24,6 +26,10 @@ from soral.http_transport import _target_matches
 
 BODY = b"a" * 4096
 COMPRESSED = gzip.compress(BODY, mtime=0)
+PUBLIC_FIXTURE = "2001:db9::7"  # Assigned only to loopback in the test namespace.
+EARLY = b"HTTP/1.1 103 Early Hints\r\nX-Hint: first\r\n\r\n"
+CHUNKED = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\nConnection: close\r\n\r\n"
+TRAILER = b"X-End: last\r\n\r\n"
 
 
 class DestinationTests(unittest.TestCase):
@@ -54,6 +60,22 @@ class DestinationTests(unittest.TestCase):
         self.assertFalse(_target_matches("127.0.0.1", 80, ip_address("127.0.0.2"), 80))
         self.assertFalse(_target_matches("127.0.0.2", 81, ip_address("127.0.0.2"), 80))
 
+    def test_scoped_answer_rejects_entire_set(self):
+        rows = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (PUBLIC_FIXTURE, 80, 0, 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("fe80::1", 80, 0, 1)),
+        ]
+        with patch("socket.getaddrinfo", return_value=rows):
+            with self.assertRaisesRegex(DestinationError, "blocked_by_policy"):
+                authorize(parse_destination("http://fixture.invalid/"), allow_private=True,
+                          deadline=monotonic() + 2)
+
+    def test_resolver_failure_is_reported_without_waiting_for_timeout(self):
+        with patch("socket.getaddrinfo", side_effect=socket.gaierror(socket.EAI_NONAME, "fixture")):
+            with self.assertRaisesRegex(DestinationError, "dns_error"):
+                authorize(parse_destination("http://fixture.invalid/"), allow_private=False,
+                          deadline=monotonic() + 2)
+
     def test_system_resolver_deadline(self):
         def slow(*args, **kwargs):
             sleep(0.2)
@@ -83,16 +105,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path
+        if path == "/chunked":
+            self.close_connection = True
+            self.wfile.write(EARLY + CHUNKED + b"3\r\nabc\r\n0\r\n" + TRAILER)
+            return
+        if path in {"/wait-redirect", "/wait-body"}:
+            sleep(0.15)
+        self.server.request_headers = list(self.headers.raw_items())
         self.server.seen.append((path, self.command, self.headers.get("X-Key"), self.headers["Host"]))
         location = {
             "/start": "/body", "/foreign": self.server.foreign, "/again": "/again",
+            "/keep-alive": "/body", "/wait-redirect": "/wait-body",
         }.get(path)
         status = 302 if location else 404
         body = (b"go" if location else COMPRESSED if path == "/gzip" else BODY)
         self.send_response_only(status)
-        self.send_header("Connection", "close")
+        self.send_header("Connection", "keep-alive" if path == "/keep-alive" else "close")
         self.send_header("X-Repeat", "one")
         self.send_header("X-Repeat", "two")
+        if path == "/metadata?query=fixture-query-secret":
+            self.send_header("Set-Cookie", "session=fixture-cookie-secret")
+            self.send_header("X-Sensitive", "fixture-response-secret")
+            self.send_header("X-Control", "before\x1b[31mafter")
         if location:
             self.send_header("Location", location)
         if path == "/gzip":
@@ -115,9 +149,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def serving(address="127.0.0.1", *, tls=None):
+def serving(address="127.0.0.1", *, tls=None, port=0):
     server_type = IPv6Server if ":" in address else Server
-    with server_type((address, 0), Handler) as server:
+    with server_type((address, port), Handler) as server:
         if tls:
             server.socket = tls.wrap_socket(server.socket, server_side=True)
         server.seen = []
@@ -163,6 +197,38 @@ class NativeTests(unittest.TestCase):
             self.assertIn(("X-Key", "secret"), accepted.response.sent_headers)
             self.assertIn(("X-Repeat", "two"), accepted.response.header_blocks[-1].headers)
 
+    def test_socket_guard_rejects_wrong_native_candidate(self):
+        import pycurl
+
+        real_curl = pycurl.Curl
+
+        with serving("127.0.0.2") as origin, serving("127.0.0.1", port=origin.server_port) as forbidden:
+            port = origin.server_port
+            records = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.2", port))]
+
+            class IncorrectPin:
+                # Fault injection alters the native address while application authorization
+                # continues to select 127.0.0.2. The socket guard must deny the wrong IP.
+                def __enter__(self):
+                    self.client = real_curl()
+                    return self
+
+                def __exit__(self, *exc):
+                    self.client.close()
+
+                def setopt(self, option, value):
+                    if option == pycurl.RESOLVE:
+                        value = [f"soral-fixture.invalid:{port}:127.0.0.1"]
+                    self.client.setopt(option, value)
+
+                def __getattr__(self, name):
+                    return getattr(self.client, name)
+
+            with patch("socket.getaddrinfo", return_value=records), patch.object(pycurl, "Curl", IncorrectPin):
+                blocked = run(f"http://soral-fixture.invalid:{port}/body")
+            self.assertEqual((blocked.exit_code, blocked.error.code), (1, "blocked_by_policy"))
+            self.assertEqual((origin.connections, forbidden.connections), (0, 0))
+
     def test_ipv6_literal_and_pin(self):
         with serving("::1") as origin:
             port = origin.server_port
@@ -175,6 +241,33 @@ class NativeTests(unittest.TestCase):
             with patch("socket.getaddrinfo", return_value=records):
                 named = run(f"http://soral-fixture.invalid:{port}/body")
             self.assertEqual((named.exit_code, named.response.remote_ip), (0, "::1"))
+
+    def test_changed_resolution_and_no_reuse(self):
+        # Address assignment is confined to the same namespace as the local servers.
+        subprocess.run(["ip", "-6", "addr", "add", f"{PUBLIC_FIXTURE}/128", "dev", "lo", "nodad"],
+                       check=True, capture_output=True)
+        self.addCleanup(subprocess.run, ["ip", "-6", "addr", "del", f"{PUBLIC_FIXTURE}/128", "dev", "lo"],
+                        check=True, capture_output=True)
+        with serving(PUBLIC_FIXTURE) as origin, serving("::1", port=origin.server_port) as forbidden:
+            port = origin.server_port
+            url = f"http://soral-fixture.invalid:{port}/keep-alive"
+
+            def records(value):
+                return [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (value, port, 0, 0))]
+
+            with patch("socket.getaddrinfo", side_effect=[records(PUBLIC_FIXTURE), records(PUBLIC_FIXTURE)]) as dns:
+                fresh = run(url, allow_private=False, redirect_mode="follow")
+                self.assertEqual(dns.call_count, 2)
+            self.assertEqual((fresh.exit_code, fresh.response.remote_ip, origin.connections),
+                             (0, PUBLIC_FIXTURE, 2))
+            with patch("socket.getaddrinfo", side_effect=[records(PUBLIC_FIXTURE), records("::1")]) as dns:
+                blocked = run(url, allow_private=False, redirect_mode="follow")
+                self.assertEqual(dns.call_count, 2)
+            self.assertEqual((blocked.exit_code, blocked.error.code, blocked.response.status),
+                             (1, "private_destination", 302))
+            self.assertEqual(blocked.redirects[0].decision, "blocked")
+            self.assertEqual(origin.connections, 3)
+            self.assertEqual(forbidden.connections, 0)
 
     def test_redirect_decisions_and_cumulative_budget(self):
         with serving() as origin, serving() as next_origin:
@@ -211,6 +304,30 @@ class NativeTests(unittest.TestCase):
             self.assertEqual((blocked.exit_code, blocked.error.code), (1, "blocked_by_policy"))
             self.assertEqual(blocked.redirects[0].decision, "blocked")
             self.assertEqual((next_origin.connections, blocked.response.status), (1, 302))
+
+    def test_exact_budgets_and_interim_and_trailer_metadata(self):
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            header_bytes = len(EARLY + CHUNKED + TRAILER)
+            complete = run(base + "/chunked", max_header_size=header_bytes, max_body_size=3)
+            self.assertEqual((complete.exit_code, complete.response.body), (0, b"abc"))
+            self.assertEqual(complete.response.transferred_bytes, 3)
+            self.assertEqual([block.kind for block in complete.response.header_blocks],
+                             ["interim", "final", "trailer"])
+            self.assertEqual(complete.response.header_blocks[-1].headers, (("X-End", "last"),))
+            self.assertEqual(complete.response.header_bytes_encountered, header_bytes)
+            self.assertEqual(complete.response.header_bytes_retained, header_bytes)
+
+            short = run(base + "/chunked", max_header_size=header_bytes - 1)
+            self.assertEqual((short.exit_code, short.error.code, short.response.body),
+                             (3, "header_limit", b"abc"))
+            self.assertEqual(short.response.header_bytes_encountered, header_bytes)
+            self.assertEqual(short.response.header_bytes_retained, header_bytes - 2)
+
+            cumulative = run(base + "/wait-redirect", redirect_mode="follow", timeout=0.25)
+            self.assertEqual((cumulative.exit_code, cumulative.error.code, cumulative.response.status),
+                             (3, "timeout", 302))
+            self.assertEqual(cumulative.error.hop_index, 1)
 
     def test_partial_bodies_headers_and_timeout(self):
         with serving() as origin:
@@ -255,6 +372,44 @@ class NativeTests(unittest.TestCase):
             self.assertEqual((quiet.returncode, quiet.stderr), (0, ""))
             self.assertEqual(json.loads(quiet.stdout)["response"]["method"], "OPTIONS")
 
+    def test_cli_redaction_status_and_pipes_with_proxy_environment(self):
+        with serving() as origin, serving() as proxy, tempfile.TemporaryDirectory() as directory:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            decoy = f"http://127.0.0.1:{proxy.server_port}"
+            env = dict(os.environ, SORAL_CONFIG_HOME=directory, NO_PROXY="", no_proxy="")
+            for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+                env[name] = decoy
+            for fmt in ("text", "json", "jsonl"):
+                for path, exit_code in (("/metadata?query=fixture-query-secret", 0), ("/cut", 3)):
+                    with self.subTest(fmt=fmt, path=path):
+                        proc = subprocess.run(
+                            [sys.executable, "-m", "soral", "fetch", base + path,
+                             "--allow-private", "--verbose", "--body", "--format", fmt,
+                             "--header", "Authorization: Bearer fixture-auth-secret",
+                             "--header", "X-Key: fixture-header-secret"],
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env, timeout=5,
+                        )
+                        self.assertEqual(proc.returncode, exit_code, proc.stderr)
+                        self.assertIn("servers may log your activity", proc.stderr)
+                        self.assertNotIn("fixture-", proc.stdout + proc.stderr)
+                        self.assertNotIn("\x1b", proc.stdout + proc.stderr)
+                        if fmt != "text":
+                            data = json.loads(proc.stdout)
+                            self.assertEqual(data["response"]["status"], 404)
+                            self.assertEqual(data["response"]["http_version"], "1.1")
+                            self.assertEqual(data["outcome"], "complete" if exit_code == 0 else "partial")
+                            self.assertEqual(b64decode(data["response"]["body"]["data"]),
+                                             BODY if exit_code == 0 else BODY[:13])
+            non_interactive = subprocess.run(
+                [sys.executable, "-m", "soral", "fetch", base + "/start", "--allow-private", "--format", "json"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env, timeout=5,
+            )
+            self.assertEqual(non_interactive.returncode, 0)
+            self.assertEqual(json.loads(non_interactive.stdout)["redirects"][0]["decision"], "not_followed")
+            self.assertNotIn("[y/N]", non_interactive.stderr)
+            self.assertEqual(proxy.connections, 0)
+            self.assertEqual(origin.connections, 7)
+
     def test_tls_verification_and_connect_timeout_phase(self):
         with tempfile.TemporaryDirectory() as directory:
             cert = Path(directory) / "cert.pem"
@@ -272,6 +427,33 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual((rejected.exit_code, rejected.error.code), (1, "tls_verification"))
                 self.assertEqual(rejected.response.tls.verification, "failed")
                 self.assertEqual(origin.seen, [])
+                # Install trust only on the fixture's Curl handles. Production verification
+                # and hostname checks still run inside the adapter.
+                import pycurl
+                real_curl = pycurl.Curl
+
+                def trusted_curl():
+                    client = real_curl()
+                    client.setopt(pycurl.CAINFO, str(cert))
+                    return client
+
+                with serving() as proxy, patch.object(pycurl, "Curl", trusted_curl), patch.dict(os.environ, {
+                    "https_proxy": f"http://127.0.0.1:{proxy.server_port}",
+                    "HTTPS_PROXY": f"http://127.0.0.1:{proxy.server_port}",
+                    "no_proxy": "", "NO_PROXY": "",
+                }):
+                    trusted = run(url)
+                    self.assertEqual(proxy.connections, 0)
+                self.assertEqual((trusted.exit_code, trusted.response.tls.verification), (0, "verified"))
+                self.assertEqual(trusted.response.effective_url, url)
+                self.assertEqual(trusted.response.tls.certificate_sha256,
+                                 (sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest(),))
+                self.assertEqual(trusted.missing["/response/tls/protocol"], "unsupported")
+                self.assertEqual(trusted.missing["/response/tls/cipher"], "unsupported")
+                timings = trusted.response.timings
+                self.assertTrue(0 < timings.connect_ms <= timings.tls_ms <= timings.first_byte_ms <= timings.total_ms)
+                self.assertEqual(trusted.response.sent_headers,
+                                 tuple(origin.request_headers))
                 accepted = run(url, verify_tls=False)
                 self.assertEqual((accepted.exit_code, accepted.response.tls.verification), (0, "disabled"))
                 self.assertIsNotNone(accepted.response.tls.certificate_sha256)

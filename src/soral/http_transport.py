@@ -95,6 +95,14 @@ class Capture:
         self.headers_kept += len(raw)
         return len(raw)
 
+    def finish_transfer(self, *, succeeded: bool) -> None:
+        # libcurl may consume the terminating blank line of a nonempty
+        # trailer block without delivering it to HEADERFUNCTION. On success
+        # charge its HTTP/1.1 CRLF when no delimiter was already observed.
+        if succeeded and self.error is None and self.block_status is None and self.fields:
+            self.header(b"\r\n")
+        self.finish_block()
+
     def write(self, chunk: bytes) -> int:
         self.decoded += len(chunk)
         room = self.body_budget - len(self.body)
@@ -248,7 +256,7 @@ def exchange(c, request: AcquisitionRequest, destination: Destination, address: 
         if native_error is None and verified_peer is None:
             return None, AcquisitionError("blocked_by_policy", "destination", hop)
 
-        capture.finish_block()
+        capture.finish_transfer(succeeded=native_error is None)
         connect_ms = _timing(client, c, "CONNECT_TIME_T")
         tls_ms = _timing(client, c, "APPCONNECT_TIME_T")
         failure = capture.error
