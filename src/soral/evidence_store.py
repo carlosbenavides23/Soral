@@ -23,7 +23,10 @@ class EvidenceWriter:
     def open(cls, path, budget=DEFAULT_BUDGET):
         with root_directory(path, create=True) as root:
             publish = exclusive_rename()
-            check_publication(root, publish)
+            try:
+                check_publication(root, publish)
+            except OSError as exc:
+                raise io_error(exc, "storage_unavailable") from None
             yield cls(root, budget, publish)
 
     def save(self, request, result, input_index=0, completion_index=0):

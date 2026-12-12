@@ -175,8 +175,11 @@ def _view(result: AcquisitionResult, include_body: bool, *, text: bool) -> dict:
 
 def format_acquisition(
     result: AcquisitionResult, fmt: str, *, verbose: bool, body: bool, color: bool,
+    evidence: dict | None = None,
 ) -> str:
     data = _view(result, body, text=fmt == "text")
+    if evidence is not None:
+        data["evidence"] = evidence
     if fmt != "text":
         return render(data, fmt)
 
@@ -273,6 +276,13 @@ def format_acquisition(
     if body:
         section("Body")
         lines.append(response["body"] if response.get("body") is not None else "unavailable")
+    if evidence is not None:
+        section("Evidence")
+        row("Status", evidence["status"])
+        if "id" in evidence:
+            row("Evidence ID", evidence["id"])
+        else:
+            row("Reason", evidence["error"]["message"])
     return "\n".join(lines)
 
 

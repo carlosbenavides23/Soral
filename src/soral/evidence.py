@@ -132,6 +132,7 @@ def build_manifest(
 
 def encode_manifest(manifest: dict) -> bytes:
     try:
+        _structure(manifest, writing=True)
         result = bytearray()
         for piece in json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":")).iterencode(manifest):
             if len(piece) > MAX_MANIFEST - len(result):
@@ -155,12 +156,14 @@ def _object(pairs):
     return result
 
 
-def _structure(value, depth=0):
+def _structure(value, depth=0, *, writing=False):
     if depth > 24:
         raise EvidenceError("manifest_limit")
-    if isinstance(value, (dict, list)):
+    if isinstance(value, (dict, list, tuple)):
         for item in value.values() if isinstance(value, dict) else value:
-            _structure(item, depth + 1)
+            _structure(item, depth + 1, writing=writing)
+    elif writing and isinstance(value, str) and len(value) > MAX_MANIFEST:
+        raise EvidenceError("manifest_limit")
     elif isinstance(value, float):
         require(math.isfinite(value))
 
@@ -311,6 +314,7 @@ def _validate(manifest, evidence_id):
         require(_count(entry["hop_index"]) == hop)
         _exchange(entry, settings)
     require(sum(entry["retained_bytes"] or 0 for entry in exchanges) <= settings["max_body_size"])
+    require(sum(entry["header_bytes_retained"] or 0 for entry in exchanges) <= settings["max_header_size"])
     for hop, redirect in enumerate(redirects):
         require(_count(redirect["source_exchange_index"]) == hop and hop < len(exchanges))
         source = exchanges[hop]

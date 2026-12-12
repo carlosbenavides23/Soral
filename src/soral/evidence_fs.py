@@ -51,12 +51,12 @@ def directory(parent, name):
 def root_directory(path, *, create=False):
     if sys.platform != "linux" or not hasattr(os, "O_PATH"):
         raise EvidenceError("storage_unavailable")
-    path = Path(path).absolute()
-    parts = path.parts[1:]
-    # Walk even user-supplied path components without following any links.
+    fd = None
     try:
-        fd = _directory("/", private=not parts)
         try:
+            parts = Path(path).absolute().parts[1:]
+            # Walk even user-supplied path components without following any links.
+            fd = _directory("/", private=not parts)
             for index, name in enumerate(parts):
                 final = index == len(parts) - 1
                 if final and create:
@@ -71,13 +71,14 @@ def root_directory(path, *, create=False):
                 fd = child
             if not os.path.isdir("/proc/self/fd"):
                 raise EvidenceError("storage_unavailable")
-            yield fd
-        finally:
+        except (ValueError, UnicodeError):
+            raise EvidenceError("unsafe_storage") from None
+        except OSError as exc:
+            raise io_error(exc, "storage_unavailable" if create else "evidence_unreadable") from None
+        yield fd
+    finally:
+        if fd is not None:
             os.close(fd)
-    except (ValueError, UnicodeError):
-        raise EvidenceError("unsafe_storage") from None
-    except OSError as exc:
-        raise io_error(exc, "storage_unavailable" if create else "evidence_unreadable") from None
 
 
 @contextmanager

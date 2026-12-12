@@ -15,20 +15,26 @@ def run_batch(
     finish_output: Callable[[], None],
     concurrency: int,
     cancel: Event,
+    *,
+    process: Callable[[AcquisitionRequest, int, AcquisitionResult], tuple[int, bool]] | None = None,
 ) -> int:
     # One unread target can wait while results are delivered, even if stdin stalls.
-    incoming: Queue[AcquisitionRequest | Exception | None] = Queue(maxsize=1)
+    incoming: Queue[tuple[int, AcquisitionRequest]] = Queue(maxsize=1)
     # Only the main thread submits work, with at most concurrency items outstanding.
-    completed: Queue[AcquisitionResult | BaseException | None] = Queue(maxsize=concurrency)
+    completed: Queue[tuple[int, AcquisitionRequest, AcquisitionResult | BaseException | None]] = Queue(maxsize=concurrency)
     wake = Event()
     interrupted = False
+    input_error = None
+    producer_done = Event()
+    stop_input = Event()
+    budget_stopped = False
 
     def interrupt(_signum, _frame):
         nonlocal interrupted
         interrupted = True
 
     def publish(item):
-        while not cancel.is_set() and not interrupted:
+        while not stop_input.is_set() and not cancel.is_set() and not interrupted:
             try:
                 incoming.put(item, timeout=0.05)
             except Full:
@@ -37,32 +43,33 @@ def run_batch(
             return
 
     def feed():
+        nonlocal input_error
         try:
-            for request in requests:
-                if cancel.is_set() or interrupted:
+            for index, request in enumerate(requests):
+                if stop_input.is_set() or cancel.is_set() or interrupted:
                     return
-                publish(request)
+                publish((index, request))
+                if stop_input.is_set():
+                    return
         except Exception as exc:
-            publish(exc)
-        else:
-            publish(None)
+            input_error = exc
+        finally:
+            producer_done.set()
+            wake.set()
 
-    def perform(request):
+    def perform(index, request):
         try:
             result = None if cancel.is_set() or interrupted else acquire(request)
         except BaseException as exc:
-            completed.put_nowait(exc)
-        else:
-            completed.put_nowait(result)
-        finally:
-            wake.set()
+            result = exc
+        completed.put_nowait((index, request, result))
+        wake.set()
 
     previous_handler = None
     if current_thread() is main_thread():
         previous_handler = signal.signal(signal.SIGINT, interrupt)
     active = 0
     source_done = False
-    input_error = None
     outcomes: set[int] = set()
     reader = Thread(target=feed, name="soral-input", daemon=True)
     try:
@@ -75,7 +82,7 @@ def run_batch(
                         source_done = True
                         cancel.set()
                     try:
-                        result = completed.get_nowait()
+                        index, target, result = completed.get_nowait()
                     except Empty:
                         pass
                     else:
@@ -83,25 +90,34 @@ def run_batch(
                         if isinstance(result, BaseException):
                             raise result
                         if result is not None:
-                            emit(result)
-                            outcomes.add(result.exit_code)
+                            if process is None:
+                                emit(result)
+                                outcomes.add(result.exit_code)
+                            else:
+                                code, stop = process(target, index, result)
+                                outcomes.add(code)
+                                if stop and not source_done:
+                                    budget_stopped = not (producer_done.is_set() and incoming.empty())
+                                    source_done = True
+                                    stop_input.set()
+                            # Do not keep an emitted acquisition alive while awaiting input.
+                            del result, target
                         continue
                     if not source_done and active < concurrency:
                         try:
-                            request = incoming.get_nowait()
+                            index, request = incoming.get_nowait()
                         except Empty:
-                            pass
-                        else:
-                            if request is None or isinstance(request, Exception):
+                            if producer_done.is_set() and incoming.empty():
                                 source_done = True
-                                input_error = request
-                            elif not interrupted:
+                        else:
+                            if not interrupted:
                                 active += 1
-                                pool.submit(perform, request)
+                                pool.submit(perform, index, request)
                             continue
                     if not source_done or active:
                         wake.wait(0.05)
             finally:
+                stop_input.set()
                 cancel.set()
     finally:
         try:
@@ -115,6 +131,8 @@ def run_batch(
         raise input_error
     if not outcomes:
         return 2
+    if budget_stopped and 0 in outcomes:
+        return 3
     if len(outcomes) == 1:
         return next(iter(outcomes))
     return 3

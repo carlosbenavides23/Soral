@@ -3,13 +3,14 @@ import sys
 from . import __version__
 from .config import config_path, load, save
 from .contracts import render, sanitize
+from .evidence_cli import add_evidence_arguments, run_evidence
 from .fetch_cli import Acquire, FetchArgumentError, add_fetch_arguments, run_fetch
 
 class SoralArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         # argparse includes argument values in some errors, including custom headers.
         if getattr(self, "hide_argument_values", False):
-            message = "invalid fetch arguments (see soral fetch --help)"
+            message = getattr(self, "safe_argument_error", "invalid fetch arguments (see soral fetch --help)")
         super().error(sanitize(message))
 
 
@@ -36,6 +37,10 @@ def main(argv=None, *, acquire: Acquire | None = None):
     if hasattr(fetch, "color"):
         fetch.color = False
     add_fetch_arguments(fetch)
+    evidence = sub.add_parser("evidence", help="list, show or verify local evidence", allow_abbrev=False)
+    evidence.hide_argument_values = True
+    evidence.safe_argument_error = "invalid evidence arguments (see soral evidence --help)"
+    add_evidence_arguments(evidence)
     if argv and argv[0] == "fetch":
         args, unknown = fetch.parse_known_intermixed_args(argv[1:])
         args.command = "fetch"
@@ -44,6 +49,8 @@ def main(argv=None, *, acquire: Acquire | None = None):
     if unknown:
         if args.command == "fetch":
             fetch.error("unrecognized arguments")
+        if args.command == "evidence":
+            evidence.error("invalid evidence arguments (see soral evidence --help)")
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     if args.command == "fetch":
         try:
@@ -51,6 +58,8 @@ def main(argv=None, *, acquire: Acquire | None = None):
         except FetchArgumentError as exc:
             print(f"soral fetch: {exc}", file=sys.stderr)
             return 2
+    if args.command == "evidence":
+        return run_evidence(args)
     try:
         if args.command == "version":
             data = {"version": __version__, "schema_version": "1"}

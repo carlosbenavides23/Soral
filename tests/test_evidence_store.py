@@ -11,14 +11,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from soral.acquisition import (
     AcquisitionError, AcquisitionRequest, AcquisitionResult, AcquisitionSettings,
     Exchange, HeaderBlock, ObservedExchange, Redirect, Timings, TLSInfo, TransportProvenance,
 )
 from soral.evidence import CHUNK, MAX_MANIFEST, EvidenceError, decode_manifest, encode_manifest
-from soral.evidence_fs import write_file
+from soral.evidence_fs import write_all, write_file
 from soral.evidence_reader import EvidenceReader, EvidenceRecord
 from soral.evidence_store import EvidenceWriter
 
@@ -111,6 +111,25 @@ class EvidenceStoreTests(unittest.TestCase):
             self.assertEqual(manifest["exchanges"], [])
             self.assertEqual(manifest["acquisition"]["error"]["code"], code)
 
+    def test_prior_selected_response_and_later_failed_exchange(self):
+        first = result(body=b"go", status=302).response
+        destination = "https://second.invalid/"
+        second = Exchange(destination, tls=TLSInfo("failed"), timings=Timings(connect_ms=4))
+        failed = replace(
+            result(), response=first, error=AcquisitionError("tls_verification", "tls", 1),
+            redirects=(Redirect(URL, 302, destination, "followed", "automatic"),),
+            history=(ObservedExchange(0, first, {}),
+                     ObservedExchange(1, second, {"/response/tls/cipher": "unsupported"})),
+        )
+        item = publish(self.root, failed)
+        manifest = self.check(item)
+        self.assertEqual(manifest["acquisition"]["outcome"], "partial")
+        self.assertEqual(manifest["acquisition"]["selected_exchange_index"], 0)
+        self.assertEqual(manifest["redirects"][0]["next_exchange_index"], 1)
+        self.assertEqual(manifest["exchanges"][1]["tls"]["verification"], "failed")
+        self.assertEqual(manifest["missing"]["/exchanges/1/tls/cipher"], "unsupported")
+        self.assertIsNone(manifest["exchanges"][1]["body"])
+
     def test_provenance_header_order_privacy_and_relocation(self):
         item = publish(self.root)
         manifest = self.check(item)
@@ -190,6 +209,8 @@ class EvidenceStoreTests(unittest.TestCase):
         link.symlink_to(real, target_is_directory=True)
         self.rejects("unsafe_storage", lambda: publish(link))
         self.rejects("unsafe_storage", lambda: publish(link / "new"))
+        with patch("soral.evidence_fs.os.geteuid", return_value=os.geteuid() + 1):
+            self.rejects("unsafe_storage", lambda: publish(real))
         real.chmod(0o755)
         self.rejects("unsafe_storage", lambda: publish(real))
         item = publish(self.root)
@@ -242,6 +263,9 @@ class EvidenceStoreTests(unittest.TestCase):
 
     def test_write_failures_and_publication_uncertainty(self):
         old = publish(self.root)
+        stream = Mock()
+        stream.write.return_value = 1
+        self.rejects("storage_write", lambda: write_all(stream, b"abc"))
         for target in ("000000.bin", "manifest.json", "manifest.sha256"):
             for error, expected in ((errno.ENOSPC, "storage_full"), (errno.EACCES, "storage_permission")):
                 def failing(parent, name, data, chunk):
@@ -278,7 +302,7 @@ class EvidenceStoreTests(unittest.TestCase):
             "publish": "writer.publish = die\n " + "save()",
         }
         prefix = """from test_evidence_store import REQUEST, result, EvidenceWriter, write_file
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import os, sys
 def die(*args, **kwargs): os._exit(77)
 def stop_at(target):
@@ -335,8 +359,21 @@ with EvidenceWriter.open(sys.argv[1]) as writer:
 
     def test_manifest_encoding_limit(self):
         with patch("soral.evidence.MAX_MANIFEST", 100):
+            self.assertEqual(len(encode_manifest({"a": "x" * 91})), 99)
             self.assertEqual(len(encode_manifest({"a": "x" * 92})), 100)
             self.rejects("manifest_limit", lambda: encode_manifest({"a": "x" * 93}))
+        item = publish(self.root)
+        folder = self.root / item
+        raw = (folder / "manifest.json").read_bytes()
+        for delta in (-1, 0, 1):
+            expanded = raw.ljust(MAX_MANIFEST + delta)
+            (folder / "manifest.json").write_bytes(expanded)
+            (folder / "manifest.sha256").write_text(sha256(expanded).hexdigest() + "\n")
+            if delta > 0:
+                self.rejects("manifest_limit", lambda: self.check(item))
+            else:
+                self.assertEqual(self.check(item)["evidence_id"], item)
+
 
 
 def write_file_for_test(path, data):

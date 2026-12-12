@@ -1,5 +1,6 @@
 """Parse single-URL fetch settings and present acquisition results."""
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 import math
 import os
@@ -15,6 +16,8 @@ from .acquisition_output import format_acquisition, safe_url
 from .batch import run_batch
 from .config import config_path, load
 from .contracts import sanitize
+from .evidence import DEFAULT_BUDGET, EvidenceError
+from .evidence_store import EvidenceWriter
 
 Acquire = Callable[[AcquisitionRequest], AcquisitionResult]
 DEFAULT_SETTINGS = AcquisitionSettings()
@@ -52,6 +55,10 @@ def add_fetch_arguments(parser):
     parser.add_argument("--insecure", action="store_true", help="disable TLS certificate verification (enabled by default)")
     parser.add_argument("--verbose", action="store_true", help="show headers, redirect details and timings in text output")
     parser.add_argument("--body", action="store_true", help="display retained body bytes (omitted by default)")
+    parser.add_argument("--save", metavar="DIRECTORY",
+                        help="save unredacted evidence to a private directory")
+    parser.add_argument("--max-save-bytes", metavar="BYTES",
+                        help=f"evidence budget per invocation (default: {DEFAULT_BUDGET} bytes)")
     parser.add_argument("--format", choices=("text", "json", "jsonl"), default="text",
                         help="result format (default: %(default)s)")
 
@@ -163,6 +170,33 @@ def run_fetch(args, acquire: Acquire | None) -> int:
         args, args.urls[0] if args.urls else "",
         interactive=not batch and sys.stdin.isatty() and sys.stderr.isatty(),
     )
+    if args.max_save_bytes is not None and args.save is None:
+        raise FetchArgumentError("--max-save-bytes requires --save")
+    budget = DEFAULT_BUDGET if args.max_save_bytes is None else _count(args.max_save_bytes, "--max-save-bytes")
+    if args.save == "":
+        raise FetchArgumentError("--save requires a directory")
+    store = nullcontext() if args.save is None else EvidenceWriter.open(args.save, budget)
+    if args.save is not None:
+        print("Soral saves unredacted metadata and bodies. Evidence may contain credentials and personal data.",
+              file=sys.stderr)
+    try:
+        with store as writer:
+            return _run_fetch(args, acquire, request, batch, concurrency, writer)
+    except EvidenceError as exc:
+        print(f"soral fetch: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        if args.save is None:
+            raise
+        return 130
+
+
+def _run_fetch(args, acquire, request, batch, concurrency, writer):
+    if writer is not None and writer.exhausted:
+        print("soral fetch: evidence budget exhausted. No acquisitions started.", file=sys.stderr)
+        if batch and args.format == "json":
+            print("[]")
+        return 1
     if args.insecure:
         label = "soral: warning"
         if _color(sys.stderr):
@@ -201,23 +235,32 @@ def run_fetch(args, acquire: Acquire | None) -> int:
             return fetch(
                 target, confirm=_confirm_redirect, on_start=notice,
                 cancel=cancel if batch else None, resolver_slots=resolver_slots,
+                capture_history=writer is not None,
             )
 
     color = args.format == "text" and _color(sys.stdout)
 
-    def format_result(result):
+    def format_result(result, evidence=None):
         return format_acquisition(
-            result, args.format, verbose=args.verbose, body=args.body, color=color,
+            result, args.format, verbose=args.verbose, body=args.body, color=color, evidence=evidence,
         )
+
+    def persist(target, index, result, completion):
+        try:
+            return writer.save(target, result, index, completion), result.exit_code
+        except EvidenceError as exc:
+            print(f"soral fetch: {exc}", file=sys.stderr)
+            return {"status": "failed", "error": exc.view()}, 1
 
     if not batch:
         result = acquire(request)
-        print(format_result(result))
-        return result.exit_code
+        evidence, code = ((None, result.exit_code) if writer is None else persist(request, 0, result, 0))
+        print(format_result(result, evidence))
+        return code
 
     emitted = False
 
-    def emit(result):
+    def emit(result, evidence=None):
         nonlocal emitted
         prefix = ""
         if args.format == "json":
@@ -229,7 +272,7 @@ def run_fetch(args, acquire: Acquire | None) -> int:
                 heading = f"\x1b[1m{heading}\x1b[0m"
                 separator = f"\x1b[2m{separator}\x1b[0m"
             prefix = (f"\n{separator}\n\n" if emitted else "") + f"{heading}\n"
-        sys.stdout.write(prefix + format_result(result) + ("\n" if args.format != "json" else ""))
+        sys.stdout.write(prefix + format_result(result, evidence) + ("\n" if args.format != "json" else ""))
         sys.stdout.flush()
         emitted = True
 
@@ -237,7 +280,22 @@ def run_fetch(args, acquire: Acquire | None) -> int:
         if args.format == "json":
             print("\n]" if emitted else "[]", flush=True)
 
-    code = run_batch(_batch_requests(args, request), acquire, emit, finish_output, concurrency, cancel)
+    completion = 0
+    notified_stop = False
+
+    def process(target, index, result):
+        nonlocal completion, notified_stop
+        evidence, code = persist(target, index, result, completion)
+        completion += 1
+        if writer.exhausted and not notified_stop:
+            print("soral fetch: evidence budget reached. Scheduling stopped. Active results will be reported.",
+                  file=sys.stderr)
+            notified_stop = True
+        emit(result, evidence)
+        return code, writer.exhausted
+
+    code = run_batch(_batch_requests(args, request), acquire, emit, finish_output, concurrency, cancel,
+                     process=process if writer is not None else None)
     if code == 2:
         print("soral fetch: no URLs in the input", file=sys.stderr)
     return code

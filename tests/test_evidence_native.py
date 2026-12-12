@@ -1,0 +1,159 @@
+"""Evidence through the normal CLI and native adapter in a loopback namespace."""
+import json
+import os
+from pathlib import Path
+import select
+import signal
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from soral.evidence_reader import EvidenceReader
+from test_transport import BODY, COMPRESSED, serving
+
+
+@unittest.skipUnless(os.environ.get("SORAL_LOOPBACK_TESTS") == "1", "requires loopback-only network namespace")
+class NativeEvidenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if {name for _, name in socket.if_nameindex()} != {"lo"}:
+            raise RuntimeError("Refusing native tests outside a loopback-only network namespace")
+
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = str(Path(work.name) / "evidence")
+        self.env = dict(os.environ, SORAL_CONFIG_HOME=work.name)
+
+    def command(self, *args):
+        return [sys.executable, "-m", "soral", "fetch", *args, "--save", self.root, "--allow-private"]
+
+    def capture(self, url, *args, code=0):
+        proc = subprocess.run(self.command(url, *args, "--format", "json"), env=self.env,
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=8)
+        self.assertEqual(proc.returncode, code, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["evidence"]["status"], "saved")
+        return data["evidence"]["id"]
+
+    def test_three_exchange_history_provenance_and_blocked_destination(self):
+        with serving() as origin, serving() as receiver:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            origin.foreign = f"http://127.0.0.1:{receiver.server_port}/start"
+            item = self.capture(base + "/foreign", "--follow", "--header", "X-Key: fixture-private")
+            with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                manifest = record.manifest
+                self.assertEqual(manifest["producer"]["http_versions"], ["1.1"])
+                self.assertIsNotNone(manifest["producer"]["libcurl"])
+                self.assertEqual([v["status"] for v in manifest["exchanges"]], [302, 302, 404])
+                self.assertEqual(manifest["acquisition"]["selected_exchange_index"], 2)
+                self.assertEqual([v["next_exchange_index"] for v in manifest["redirects"]], [1, 2])
+                self.assertEqual(manifest["request"]["headers"], [["X-Key", "fixture-private"]])
+                self.assertIn(["X-Key", "fixture-private"], manifest["exchanges"][0]["sent_headers"])
+                self.assertNotIn(["X-Key", "fixture-private"], manifest["exchanges"][1]["sent_headers"])
+                for hop, expected in enumerate((b"go", b"go", BODY)):
+                    with record.verified_body(hop) as stream:
+                        self.assertEqual(stream.read(), expected)
+            declined = self.capture(base + "/foreign")
+            limited = self.capture(base + "/foreign", "--follow", "--max-redirects", "0", code=1)
+            origin.foreign = f"http://user@127.0.0.1:{receiver.server_port}/body"
+            blocked = self.capture(base + "/foreign", "--follow", code=1)
+            self.assertEqual(receiver.connections, 2)
+            for evidence_id, decision in ((declined, "not_followed"), (limited, "limit"), (blocked, "blocked")):
+                with EvidenceReader.open(self.root) as reader, reader.record(evidence_id) as record:
+                    self.assertEqual(record.manifest["redirects"][0]["decision"], decision)
+                    self.assertIsNone(record.manifest["redirects"][0]["next_exchange_index"])
+                    self.assertEqual(len(record.manifest["exchanges"]), 1)
+                    self.assertEqual(list(record.verify_artifacts()), ["000000.bin"])
+
+    def test_decoded_prefix_trailers_and_empty_head(self):
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            for path, extra, expected, transferred, code in (
+                ("/gzip", [], BODY, len(COMPRESSED), 0),
+                ("/gzip", ["--max-body-size", "31"], BODY[:31], None, 3),
+                ("/cut", [], BODY[:13], None, 3),
+                ("/chunked", [], b"abc", 3, 0),
+                ("/body", ["--method", "HEAD"], b"", 0, 0),
+            ):
+                with self.subTest(path=path, extra=extra):
+                    item = self.capture(base + path, *extra, code=code)
+                    with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                        exchange = record.exchange()
+                        self.assertEqual(exchange["transferred_bytes"], transferred)
+                        self.assertEqual(exchange["complete"], code == 0)
+                        with record.verified_body() as stream:
+                            self.assertEqual(stream.read(), expected)
+                        if path == "/chunked":
+                            self.assertEqual([block["kind"] for block in exchange["header_blocks"]],
+                                             ["interim", "final", "trailer"])
+
+    def test_storage_warning_is_independent_of_request_notice(self):
+        conf = Path(self.env["SORAL_CONFIG_HOME"]) / "soral"
+        conf.mkdir()
+        (conf / "config.toml").write_text("warning = false\n")
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            proc = subprocess.run(self.command(base + "/fast", base + "/body", "--format", "jsonl"),
+                                  env=self.env, capture_output=True, text=True, timeout=8)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stderr.count("unredacted metadata"), 1)
+            self.assertNotIn("servers may log", proc.stderr)
+            self.assertEqual(len(proc.stdout.splitlines()), 2)
+
+    def test_ctrl_c_saves_available_results(self):
+        with serving() as origin:
+            base = f"http://127.0.0.1:{origin.server_port}"
+            cmd = self.command(base + "/fast", base + "/batch-hold", base + "/never",
+                               "--concurrency", "1", "--format", "json")
+            with subprocess.Popen(cmd, env=self.env, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                try:
+                    self.assertTrue(origin.partial_sent.wait(5))
+                    self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+                    proc.send_signal(signal.SIGINT)
+                    stdout, stderr = proc.communicate(timeout=5)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+            self.assertEqual(proc.returncode, 130, stderr)
+            receipts = json.loads(stdout)
+            self.assertEqual([entry[0] for entry in origin.seen], ["/fast", "/batch-hold"])
+            self.assertEqual([item["outcome"] for item in receipts], ["complete", "partial"])
+            self.assertEqual(receipts[1]["error"]["code"], "cancelled")
+            with EvidenceReader.open(self.root) as reader:
+                for receipt, expected in zip(receipts, (BODY, BODY[:13])):
+                    with reader.record(receipt["evidence"]["id"]) as record, record.verified_body() as stream:
+                        self.assertEqual(stream.read(), expected)
+
+    def test_jsonl_before_eof_and_budget_stops_waiting_for_stalled_stdin(self):
+        for budget, expected_code in ((None, 130), ("1", 1)):
+            with self.subTest(budget=budget), serving() as origin:
+                base = f"http://127.0.0.1:{origin.server_port}"
+                options = [] if budget is None else ["--max-save-bytes", budget]
+                cmd = self.command("--input", "-", "--format", "jsonl", *options)
+                with subprocess.Popen(cmd, env=self.env, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                    try:
+                        proc.stdin.write(base + "/fast\n")
+                        proc.stdin.flush()
+                        self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+                        data = json.loads(proc.stdout.readline())
+                        if budget is None:
+                            self.assertEqual(data["evidence"]["status"], "saved")
+                            item = data["evidence"]["id"]
+                            with EvidenceReader.open(self.root) as reader, reader.record(item) as record:
+                                self.assertEqual(list(record.verify_artifacts()), ["000000.bin"])
+                            proc.send_signal(signal.SIGINT)
+                        else:
+                            self.assertEqual(data["evidence"]["error"]["code"], "storage_limit")
+                        self.assertEqual(proc.wait(timeout=5), expected_code)
+                        self.assertEqual(proc.stdout.read(), "")
+                        stderr = proc.stderr.read()
+                        self.assertEqual(stderr.count("unredacted metadata"), 1)
+                        self.assertNotIn("Traceback", stderr)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()

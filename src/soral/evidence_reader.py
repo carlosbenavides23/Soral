@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 import os
 from tempfile import TemporaryFile
+from typing import BinaryIO
 
 from .evidence import CHUNK, DIGEST, ID, MAX_MANIFEST, EvidenceError, artifact_name, decode_manifest
 from .evidence_fs import directory, io_error, regular_file, root_directory, write_all
@@ -64,6 +65,22 @@ class EvidenceReader:
                 yield EvidenceRecord(fd, decode_manifest(data, evidence_id))
         except OSError as exc:
             raise io_error(exc, "evidence_unreadable") from None
+
+
+class VerifiedBody:
+    """Read-only access to the private verified copy while its context is open."""
+    def __init__(self, stream: BinaryIO):
+        self._stream = stream
+
+    def read(self, size=-1):
+        return self._stream.read(size)
+
+    def seek(self, offset):
+        return self._stream.seek(offset)
+
+    @property
+    def closed(self):
+        return self._stream.closed
 
 
 class EvidenceRecord:
@@ -139,7 +156,7 @@ class EvidenceRecord:
                     self._check_body(folder, name, descriptor, buffer)
                     verified = buffer.getvalue()
                 with BytesIO(verified) as stream:
-                    yield stream
+                    yield VerifiedBody(stream)
             else:
                 # Anonymous private file, bounded by the validated artifact size.
                 try:
@@ -153,4 +170,4 @@ class EvidenceRecord:
                         snapshot.seek(0)
                     except OSError as exc:
                         raise io_error(exc, "evidence_unreadable") from None
-                    yield snapshot
+                    yield VerifiedBody(snapshot)
